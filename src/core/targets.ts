@@ -1,0 +1,70 @@
+import type { Scene, Metric } from './types'
+
+/** Ranking labels never supply input values or change the physical solution. */
+const vocabulary: Record<string, RegExp> = {
+  v0: /初速/,
+  avgSpeed: /平均速率/,
+  avgVelocity: /平均速度/,
+  distance: /路程|拉绳距离/,
+  a: /加速度/,
+  s: /位移/,
+  v: /(?<![加初角])速度|速率/,
+  x: /横坐标|位置|射程|落地?点.*距离|水平位移/,
+  y: /(?<!最高点|最大)高度|纵坐标|位置/,
+  peak: /最高|最大高度/,
+  t: /时间|多久|几秒/,
+  T: /周期/,
+  R: /半径/,
+  omega: /角速度/,
+  v1: /速度/,
+  v2: /速度/,
+  time: /相遇|时间|时刻/,
+  loss: /损失|损耗/,
+  p: /动量/,
+  dp: /动量变化|冲量/,
+  T1: /张力|拉力/,
+  Fs1: /弹力/,
+  Us1: /弹性势能/,
+  N: /支持力/,
+  f: /摩擦力(?!做功)/,
+  K: /动能/,
+  dU: /重力势能/,
+  W: /外力.*功|牵引.*功/,
+  Wnet: /合力.*功/,
+  Wf: /摩擦力.*功/,
+  Wg: /重力.*功/,
+  power: /功率/,
+  P: /功率/,
+  F: /向心力|引力|合力/,
+  pressure: /压强|表压/,
+  immersion: /吃水|浸入/,
+  force: /拉力|压力/,
+  mass: /质量|多重/,
+  i: /各.*电流|支路电流/,
+  energy: /电能|电功(?!率)/,
+  current: /电流/,
+  temperature: /温度/,
+  heat: /吸收|放出|吸热|放热/,
+  critical: /临界角|全反射/,
+  radius: /半径/,
+}
+export function prioritized(scene: Scene, metrics: Metric[]) {
+  if (scene.targets?.length) {
+    const found = scene.targets.map((key) => metrics.find((m) => m.key === key))
+    if (found.some((m) => !m)) throw Error('所求量不在当前模型的可计算范围内，请核对 targets 与题目条件。')
+    return found as Metric[]
+  }
+  const q = scene.question.split(/求|计算|问|试确定/).at(-1)!
+  const selected = metrics.flatMap((m) => {
+    const key = m.key.split('.').at(-1)!
+    const base = key.replace(/\d+$/, '')
+    const rule = vocabulary[key] ?? vocabulary[base]
+    const match = rule?.exec(q)
+    const label = m.label.split(' ').at(-1)!
+    const literal = rule || !/[一-龥]/.test(label) ? -1 : q.indexOf(label)
+    if (!match && literal < 0) return []
+    const at = literal >= 0 ? literal : match!.index
+    return [{ at, m }]
+  })
+  return selected.sort((a, b) => a.at - b.at).map((o) => o.m)
+}

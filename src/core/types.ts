@@ -1,10 +1,21 @@
 /** Plain JSON, SI except angles in degrees and temperatures in °C. */
-export type Domain = 'dynamics' | 'collision' | 'lever' | 'pulley' | 'fluid' | 'circular' | 'circuit' | 'optics' | 'thermal'
+export type Domain =
+  | 'field'
+  | 'dynamics'
+  | 'collision'
+  | 'lever'
+  | 'pulley'
+  | 'fluid'
+  | 'circular'
+  | 'circuit'
+  | 'optics'
+  | 'thermal'
 export interface Body {
   id: string
   kind?: 'rail' | 'free'
   mass?: number
   angle?: number
+  charge?: number
   acceleration?: number
   speed?: number
   x?: number
@@ -33,12 +44,17 @@ export interface Link {
   x?: number
   y?: number
 }
+export type Field = { kind: 'electric'; ex: number; ey: number } | { kind: 'magnetic'; bz: number }
 export interface Scene {
+  fields?: Field[]
   domain: Domain
   title: string
   question: string
+  targets?: string[]
   gravity?: number
   duration?: number
+  displacement?: number
+  finalSpeed?: number
   bodies: Body[]
   links?: Link[]
   ground?: boolean
@@ -54,7 +70,11 @@ export interface Scene {
   /** Optional declarations checked against the solver's canonical input units. */
   units?: Record<string, string>
 }
-export interface Force { label: string; fx: number; fy: number }
+export interface Force {
+  label: string
+  fx: number
+  fy: number
+}
 export interface State {
   id: string
   x: number
@@ -94,4 +114,3 @@ export interface Solution {
   checks: Check[]
   notes?: string[]
 }
-

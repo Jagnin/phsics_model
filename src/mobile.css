@@ -1,0 +1,515 @@
+.player .play {
+  color: #fff;
+}
+.analysis,
+.left,
+.step-title,
+.value > div,
+.title-line h1 {
+  min-width: 0;
+}
+@media (min-width: 1500px) {
+  .steps p,
+  .checks p,
+  .notes p {
+    font-size: 15px;
+  }
+  .steps section {
+    padding-bottom: 28px;
+  }
+  .formula {
+    font-size: 15px;
+    padding: 16px 10px;
+  }
+}
+@media (max-width: 1230px) {
+  :root {
+    --gap: 16px;
+  }
+  .wrap {
+    width: 95%;
+  }
+  .workspace {
+    grid-template-columns: minmax(0, 1.65fr) minmax(363px, 1fr);
+  }
+  .world {
+    height: 370px;
+  }
+  .tabs {
+    padding: 0 17px;
+  }
+  .tabs button {
+    font-size: 14px;
+  }
+  .analysis-body {
+    padding: 20px 17px;
+  }
+  .steps section {
+    padding-left: 33px;
+  }
+  .player {
+    gap: 9px;
+    padding: 12px 14px;
+  }
+  .value {
+    padding: 0 16px;
+    gap: 6px;
+  }
+  .value .num {
+    font-size: 20px;
+  }
+  .num small {
+    font-size: 12px;
+  }
+  .param {
+    font-size: 13px;
+  }
+  .params {
+    gap: 18px 22px;
+  }
+  .problem {
+    padding: 17px 22px;
+  }
+  .parameters {
+    padding: 18px;
+  }
+  .world-title {
+    left: 17px;
+    top: 18px;
+  }
+  .view-tools {
+    right: 14px;
+    top: 13px;
+  }
+  .layers {
+    top: 61px;
+    left: 15px;
+  }
+}
+@media (max-width: 1040px) {
+  .spark {
+    width: 29%;
+  }
+  .value {
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 0 13px;
+  }
+  .num small {
+    display: inline-block;
+  }
+  .value .num {
+    font-size: 19px;
+  }
+  .tabs button {
+    font-size: 13px;
+  }
+  .navbar {
+    gap: 26px;
+  }
+  .btns {
+    gap: 8px;
+  }
+  button.outline,
+  .btns button.primary {
+    padding: 0 12px;
+  }
+  .title-line {
+    gap: 8px;
+  }
+  .inputbox {
+    gap: 4px;
+  }
+  .layers button {
+    font-size: 12px;
+    padding: 0 9px;
+    gap: 6px;
+  }
+  .world {
+    height: 350px;
+  }
+}
+@media (max-width: 930px) {
+  .workspace {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .wrap {
+    width: 94%;
+  }
+  .world {
+    height: 400px;
+  }
+  .values {
+    justify-content: space-around;
+  }
+  .value {
+    padding: 0 25px;
+  }
+  .spark {
+    width: 36%;
+  }
+  .navbar {
+    gap: 22px;
+    height: 65px;
+  }
+  .brand {
+    font-size: 19px;
+    gap: 7px;
+  }
+  .brand img {
+    width: 32px;
+  }
+  nav {
+    gap: 19px;
+  }
+  nav button {
+    font-size: 14px;
+  }
+  nav button svg {
+    display: none;
+  }
+  .tools {
+    gap: 8px;
+  }
+  .tabs button {
+    font-size: 15px;
+  }
+  .tabs {
+    justify-content: start;
+    gap: 32px;
+  }
+  .analysis-body {
+    padding: 22px;
+  }
+  .parameters {
+    padding: 18px 21px;
+  }
+  .problem > p {
+    font-size: 15px;
+    line-height: 1.8;
+  }
+  .params {
+    gap: 14px 26px;
+  }
+  .player {
+    gap: 13px;
+    padding: 13px 17px;
+  }
+  .title-line {
+    flex-wrap: wrap;
+  }
+  h1 {
+    font-size: 18px;
+  }
+  .title-line small {
+    display: none;
+  }
+}
+@media (max-width: 720px) {
+  :root {
+    --radius: 13px;
+    --gap: 13px;
+  }
+  .navbar {
+    height: auto;
+    flex-wrap: wrap;
+    padding-top: 12px;
+    gap: 8px;
+  }
+  nav {
+    order: 3;
+    width: 100%;
+    height: 44px;
+    justify-content: space-around;
+  }
+  nav button svg {
+    display: inline-block;
+    width: 16px;
+    height: 16px;
+  }
+  .brand img {
+    width: 30px;
+  }
+  .tools {
+    gap: 6px;
+  }
+  .tools button:not(.mode) {
+    width: 29px;
+    height: 30px;
+  }
+  .tools button:not(.mode) svg {
+    width: 18px;
+  }
+  .mode {
+    font-size: 12px;
+    gap: 5px;
+  }
+  .tools i {
+    margin: 0 2px;
+  }
+  main.wrap {
+    padding-top: 14px;
+  }
+  .problem {
+    padding: 15px;
+    display: flex;
+    flex-direction: column;
+  }
+  .titlebar {
+    display: contents;
+  }
+  .topic {
+    padding: 3px 8px;
+    font-size: 12px;
+  }
+  .title-line {
+    gap: 9px;
+  }
+  .title-line small {
+    font-size: 11px;
+    display: block;
+    padding-left: 9px;
+  }
+  .titlebar .btns {
+    order: 3;
+    margin-top: 12px;
+  }
+  .problem > p {
+    margin-top: 7px;
+    font-size: 14px;
+    line-height: 1.75;
+  }
+  .btns button {
+    flex: 1;
+    font-size: 13px;
+    min-height: 34px;
+  }
+  .btns button svg {
+    width: 15px;
+    height: 15px;
+  }
+  .world {
+    height: 360px;
+  }
+  .layers {
+    left: 50%;
+    transform: translateX(-50%);
+    flex-direction: row;
+    top: auto;
+    bottom: 9px;
+    background: #ffffffeb;
+    white-space: nowrap;
+    max-width: 98%;
+    padding: 3px;
+    gap: 3px;
+  }
+  .layers button {
+    height: 26px;
+    padding: 0 6px;
+    font-size: 12px;
+    gap: 4px;
+  }
+  .layers button span {
+    width: 13px;
+    height: 13px;
+  }
+  .world-title {
+    font-size: 15px;
+    top: 16px;
+    gap: 6px;
+  }
+  .view-tools button {
+    height: 30px;
+    min-width: 30px;
+    font-size: 12px;
+  }
+  .view-tools {
+    gap: 5px;
+    right: 10px;
+    top: 11px;
+  }
+  .world-hint {
+    display: none;
+  }
+  .world canvas {
+    height: calc(100% - 70px);
+    top: 28px;
+  }
+  .player {
+    padding: 12px;
+    gap: 7px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .rates select {
+    padding-left: 7px;
+    height: 28px;
+  }
+  .rates svg {
+    top: 8px;
+  }
+  .time {
+    font-size: 12px;
+    margin-right: 3px;
+  }
+  .values {
+    padding: 14px 0;
+  }
+  .value {
+    padding: 0 12px;
+    align-items: start;
+    justify-content: center;
+  }
+  .vlabel {
+    font-size: 12px;
+    gap: 5px;
+  }
+  .value .num {
+    font-size: 18px;
+    margin-top: 1px;
+  }
+  .value .num small {
+    font-size: 11px;
+  }
+  .spark {
+    height: 26px;
+    width: 54px;
+  }
+  .parameters {
+    padding: 15px;
+  }
+  .params {
+    margin-top: 15px;
+  }
+  h2 {
+    font-size: 15px;
+    gap: 6px;
+  }
+  .actions {
+    gap: 5px;
+  }
+  .actions button {
+    padding: 5px 3px;
+    font-size: 12px;
+  }
+  .analysis-body {
+    padding: 16px;
+  }
+  .tabs {
+    justify-content: space-between;
+    gap: 6px;
+    height: 52px;
+  }
+  .tabs button {
+    font-size: 14px;
+    gap: 5px;
+  }
+  .modal-content {
+    padding: 14px 16px 18px;
+  }
+  .modal-head {
+    padding: 13px 16px;
+  }
+  .modal-head h2 {
+    font-size: 17px;
+  }
+  .switcher button {
+    font-size: 12px;
+  }
+  .switcher svg {
+    display: none;
+  }
+  .formula {
+    font-size: 13px;
+    padding: 12px 6px;
+  }
+  .diagram {
+    inset: 42px 4px 6px;
+  }
+  .param label {
+    font-size: 12px;
+  }
+}
+@media (max-width: 520px) {
+  .world {
+    height: 335px;
+  }
+  .player input {
+    flex-basis: 100%;
+    order: -1;
+    margin: 2px 3px 1px;
+  }
+  .player .time {
+    margin-left: auto;
+  }
+  .player {
+    gap: 9px 7px;
+  }
+  .player .play {
+    height: 32px;
+    width: 32px;
+    min-height: 32px;
+  }
+  .value {
+    display: block;
+  }
+  .spark {
+    display: none;
+  }
+  .params {
+    gap: 12px 20px;
+  }
+  .param > div {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .inputbox {
+    padding: 2px 5px;
+    min-height: 26px;
+  }
+  .inputbox input {
+    font-size: 13px;
+    width: 37px;
+    padding: 0;
+  }
+  .param {
+    gap: 10px;
+  }
+  .title-line small {
+    margin-left: auto;
+    border: 0;
+    padding-left: 0;
+  }
+  .step-title {
+    font-size: 15px;
+  }
+}
+@media (max-width: 380px) {
+  .wrap {
+    width: 95%;
+  }
+  .tools .mode svg,
+  nav button svg,
+  .tabs button svg,
+  .title-line small {
+    display: none;
+  }
+  .layers button {
+    padding: 0 4px;
+    font-size: 11px;
+  }
+  .tabs button {
+    font-size: 13px;
+  }
+  .player {
+    gap: 7px 4px;
+  }
+  .values .num {
+    font-size: 16px;
+  }
+  .params {
+    grid-template-columns: 1fr;
+  }
+}

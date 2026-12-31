@@ -1,0 +1,375 @@
+import { useEffect, useRef, useState } from 'react'
+import {
+  ArrowRight,
+  Camera,
+  Check,
+  CodeXml,
+  ImageUp,
+  LoaderCircle,
+  Pencil,
+  ScanText,
+  Sparkles,
+  TextCursorInput,
+  Trash2,
+  Undo2,
+  X,
+} from 'lucide-react'
+import type { Scene } from './core/types'
+import { aiStatus, parseAI, parseOffline } from './core/parse'
+import { solve } from './core/solve'
+import { validate } from './core/validate'
+export type Status = Awaited<ReturnType<typeof aiStatus>>
+type Props = { status: Status; initial: Scene; json: boolean; load: (scene: Scene, source: string) => void }
+const compound =
+  'A质量2kg，在倾角30°的斜面上，动摩擦因数0.2，连接固定在斜面底端的弹簧，劲度系数20N/m，初始伸长10cm；B质量3kg，竖直悬挂。轻绳跨过理想定滑轮连接两物体，从静止释放。取g=10，求0.5s后速度和张力。'
+const demo = '小球从 20 m 高处以 5 m/s 水平抛出，g = 10 m/s²，求落地时间和水平位移。'
+const modes = [
+  ['文字输入', TextCursorInput],
+  ['上传图片', ImageUp],
+  ['手写题目', Pencil],
+  ['结构化模型', CodeXml],
+] as const
+function Ink({ change }: { change: (image: string) => void }) {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const drawing = useRef(false)
+  const [stack, setStack] = useState<ImageData[]>([])
+  function pen() {
+    return canvas.current!.getContext('2d', { willReadFrequently: true })!
+  }
+  function reset() {
+    const c = pen()
+    c.fillStyle = 'white'
+    c.fillRect(0, 0, 1200, 580)
+    setStack([])
+    change('')
+  }
+  useEffect(reset, [])
+  function point(e: React.PointerEvent) {
+    const r = e.currentTarget.getBoundingClientRect()
+    return [((e.clientX - r.left) * 1200) / r.width, ((e.clientY - r.top) * 580) / r.height] as const
+  }
+  function stop() {
+    if (drawing.current) {
+      drawing.current = false
+      change(canvas.current!.toDataURL())
+    }
+  }
+  return (
+    <div>
+      <canvas
+        ref={canvas}
+        className="ink"
+        width={1200}
+        height={580}
+        aria-label="手写区域"
+        onPointerDown={(e) => {
+          if (drawing.current) return
+          drawing.current = true
+          e.currentTarget.setPointerCapture(e.pointerId)
+          const c = pen()
+          setStack([...stack.slice(-14), c.getImageData(0, 0, 1200, 580)])
+          c.strokeStyle = '#192942'
+          c.lineWidth = 4
+          c.lineJoin = 'round'
+          c.lineCap = 'round'
+          c.beginPath()
+          c.moveTo(...point(e))
+          c.lineTo(...point(e))
+          c.stroke()
+        }}
+        onPointerMove={(e) => {
+          if (drawing.current) {
+            const c = pen()
+            c.lineTo(...point(e))
+            c.stroke()
+          }
+        }}
+        onPointerUp={stop}
+        onPointerCancel={stop}
+        onLostPointerCapture={stop}
+      />
+      <div className="actions">
+        <button
+          disabled={!stack.length}
+          onClick={() => {
+            pen().putImageData(stack.at(-1)!, 0, 0)
+            setStack(stack.slice(0, -1))
+            change(stack.length > 1 ? canvas.current!.toDataURL() : '')
+          }}
+        >
+          <Undo2 />
+          撤回
+        </button>
+        <button onClick={reset}>
+          <Trash2 />
+          清空
+        </button>
+      </div>
+    </div>
+  )
+}
+export function ProblemInput({ initial, json, status, load }: Props) {
+  const [mode, setMode] = useState(json ? 3 : 0)
+  const [text, setText] = useState('')
+  const [model, setModel] = useState(JSON.stringify(initial, null, 2))
+  const [image, setImage] = useState('')
+  const [ink, setInk] = useState('')
+  const [useAI, setAI] = useState(false)
+  const [accept, setAccept] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [review, setReview] = useState('')
+  const file = useRef<HTMLInputElement>(null)
+  const visual = mode === 1 || mode === 2
+  const online = mode !== 3 && (useAI || visual)
+  const attachment = mode === 2 ? ink : image
+  function pick(m: number) {
+    setMode(m)
+    setError('')
+    setAccept(false)
+    if (m !== 3) setReview('')
+  }
+  function photo(input?: File) {
+    if (!input || busy) return
+    setAccept(false)
+    setImage('')
+    if (input.size > 5 * 1024 ** 2 || !['image/png', 'image/jpeg', 'image/webp'].includes(input.type)) {
+      setError('请选择 5 MiB 以内的 PNG、JPEG 或 WebP 图片。')
+      return
+    }
+    const reader = new FileReader()
+    reader.onload = () => {
+      setImage(String(reader.result))
+      setError('')
+    }
+    reader.onerror = () => setError('无法读取文件，请换一张图片。')
+    reader.readAsDataURL(input)
+  }
+  async function submit() {
+    setBusy(true)
+    setError('')
+    try {
+      if (mode === 3) {
+        const data = validate(JSON.parse(model))
+        solve(data)
+        load(data, review || '结构化输入')
+      } else {
+        if (visual && !attachment) throw Error('请先上传或手写题目。')
+        const data = online
+          ? await parseAI({ text, image: visual ? attachment : undefined, consent: accept })
+          : parseOffline(text)
+        setReview(online ? 'AI 提取 · 已核对' : '离线文字解析')
+        setModel(JSON.stringify(data, null, 2))
+        pick(3)
+      }
+    } catch (e) {
+      setError(
+        e instanceof SyntaxError
+          ? 'JSON 格式有误。请检查双引号、逗号和括号。'
+          : e instanceof Error
+            ? e.message
+            : '无法建立模型。',
+      )
+    } finally {
+      setBusy(false)
+      setAccept(false)
+    }
+  }
+  const changeText = (s: string) => {
+    setText(s)
+    setAccept(false)
+    setReview('')
+  }
+  return (
+    <div className="input-modal">
+      <div className="switcher">
+        {modes.map(([title, Icon], m) => (
+          <button key={m} disabled={busy} className={mode === m ? 'active' : ''} onClick={() => pick(m)}>
+            <Icon />
+            {title}
+          </button>
+        ))}
+      </div>
+      <div hidden={mode !== 1}>
+        <input
+          type="file"
+          ref={file}
+          accept="image/png,image/jpeg,image/webp"
+          hidden
+          onChange={(e) => {
+            photo(e.target.files?.[0])
+            e.target.value = ''
+          }}
+        />
+        {image ? (
+          <div className="preview">
+            <img alt="本机预览" src={image} />
+            <button
+              onClick={() => {
+                setImage('')
+                setAccept(false)
+              }}
+              title="删除图片"
+            >
+              <X size={16} />
+            </button>
+          </div>
+        ) : (
+          <button
+            className="upload"
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault()
+              photo(e.dataTransfer.files[0])
+            }}
+            onClick={() => file.current?.click()}
+          >
+            <Camera size={30} />
+            <strong>选择或拖入题目照片</strong>
+            <span>支持 PNG、JPEG、WebP，最大 5 MiB</span>
+          </button>
+        )}
+      </div>
+      <div hidden={mode !== 2}>
+        <Ink
+          change={(s) => {
+            setInk(s)
+            setAccept(false)
+          }}
+        />
+      </div>
+      {mode === 3 ? (
+        <div>
+          {review ? (
+            <p className="notice">
+              {review.startsWith('AI')
+                ? '模型已返回候选条件，请对照题干和图示逐项核对。'
+                : '已按本地规则提取条件，请核对方向、数值和所求量。'}
+              确认后将由本机求解器计算。
+            </p>
+          ) : (
+            <p className="explain">
+              以当前模型为起点，编辑或粘贴完整
+              JSON。题干只用作记录，计算以字段数值为准，修改后请同步更新题干。
+            </p>
+          )}
+          {(image || ink) && (
+            <details>
+              <summary>对照原图</summary>
+              {[image, ink].filter(Boolean).map((url, i) => (
+                <img className="ref-image" alt="题目原图" key={i} src={url} />
+              ))}
+            </details>
+          )}
+          <textarea
+            className="code"
+            aria-label="结构化模型 JSON"
+            rows={13}
+            spellCheck={false}
+            value={model}
+            onChange={(e) => setModel(e.target.value)}
+          />
+          <details className="guide">
+            <summary>模型字段与单位</summary>
+            <p>
+              使用 SI 数值。运动模型的 angle 从水平向右起算，光学的 angle 从法线起算（度），温度用
+              °C。轨道向右下倾斜 30° 写作 -30。物体 id 不可重复。
+            </p>
+            <p>
+              在 dynamics 中，rail 表示直线约束，free 表示抛体。mass 为质量，speed 为初速度，force
+              为沿轴力，mu 与 muStatic 分别为动、静摩擦因数。若已知水平加速度可用
+              acceleration。匀变速直线运动中，已知位移或末速度可在顶层添加
+              displacement、finalSpeed，再给足三个独立条件。
+            </p>
+            <p>
+              在 links 中添加 rope 或 spring。a、b 为连接的物体 id，ratio 为方向系数 ±1。k
+              为劲度系数，extension 为初始形变量，x、y 为锚点或定滑轮坐标。电路节点 P、N
+              分别为电源正、负极。可从模型库选择实例后修改。
+            </p>
+          </details>
+        </div>
+      ) : (
+        <>
+          <div className="split input-label">
+            {visual ? '补充题干或图中条件（选填）' : '输入题目'}
+            {!visual && (
+              <div className="btns">
+                <button className="link" onClick={() => changeText(demo)}>
+                  平抛例题
+                </button>
+                <button className="link" onClick={() => changeText(compound)}>
+                  组合例题
+                </button>
+              </div>
+            )}
+          </div>
+          <textarea
+            aria-label="题目文字"
+            rows={visual ? 2 : 6}
+            value={text}
+            maxLength={4000}
+            placeholder={visual ? '例如，图中斜面为光滑斜面。' : demo}
+            onChange={(e) => changeText(e.target.value)}
+          />
+          {!visual && (
+            <label className="confirm">
+              <input
+                type="checkbox"
+                checked={useAI}
+                disabled={!status.enabled}
+                onChange={(e) => {
+                  setAI(e.target.checked)
+                  setAccept(false)
+                }}
+              />
+              用 AI 提取物理模型{!status.enabled && '（未配置）'}
+            </label>
+          )}
+          {online ? (
+            status.enabled ? (
+              <label className="confirm">
+                <input type="checkbox" checked={accept} onChange={(e) => setAccept(e.target.checked)} />
+                本次同意将{visual ? '题图和文字' : '文字'}发送到 {status.host}，使用 {status.model}{' '}
+                解析。请移除姓名等隐私信息。
+              </label>
+            ) : (
+              <p className="notice">
+                当前离线，图片仅在本机预览。识别图片及手写题目需要配置多模态
+                AI。也可转到文字输入，或对照原图手动编辑模型。
+              </p>
+            )
+          ) : (
+            <p className="explain">
+              本地规则可读部分直线运动、斜面、抛体、圆周运动、电路等题目。请写明初始条件、单位、受力方向与问题，复杂连接请使用结构化模型。
+            </p>
+          )}
+        </>
+      )}
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
+      <div className="submit">
+        {online && !status.enabled ? (
+          <button className="primary" onClick={() => pick(0)}>
+            改用文字输入 <ArrowRight size={16} />
+          </button>
+        ) : (
+          <button className="primary" disabled={busy || (online && !accept)} onClick={submit}>
+            {busy ? (
+              <LoaderCircle className="spin" />
+            ) : mode === 3 ? (
+              <Check />
+            ) : online ? (
+              <Sparkles />
+            ) : (
+              <ScanText />
+            )}
+            {busy ? '正在解析…' : mode === 3 ? '确认模型并求解' : online ? 'AI 解析题目' : '本地提取条件'}
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}

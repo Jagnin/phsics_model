@@ -1,0 +1,304 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  Box,
+  Check,
+  ChevronDown,
+  Maximize2,
+  Minimize2,
+  MousePointer2,
+  Pause,
+  Play,
+  RotateCcw,
+  SkipBack,
+  SkipForward,
+  View,
+  Waypoints,
+} from 'lucide-react'
+import type { Metric, Scene, Solution } from './core/types'
+import { fmt, nearest } from './core/solve'
+import { ModuleDiagram } from './core/ModuleDiagram'
+import { geometry } from './scene/geometry'
+import { home, render, type Layers } from './scene/draw'
+import { Graph } from './charts'
+
+const layerNames: Record<keyof Layers, string> = {
+  force: '受力',
+  velocity: '速度',
+  acceleration: '加速度',
+  path: '轨迹',
+  axes: '坐标轴',
+}
+type Props = {
+  scene: Scene
+  result: Solution
+  index: number
+  seek: (i: number) => void
+  playing: boolean
+  setPlaying: (val: boolean) => void
+}
+export default function SceneView(props: Props) {
+  const { scene, result, index, seek, playing, setPlaying } = props
+  const { frames, metrics } = result,
+    live = !!frames.length
+  const frame = frames[index],
+    end = frames.at(-1)?.t ?? 0
+  const [speed, setSpeed] = useState(1)
+  const [expanded, setExpanded] = useState(false)
+  const [layers, setLayers] = useState<Layers>({
+    force: true,
+    velocity: true,
+    acceleration: false,
+    path: !scene.bodies.every((b) => b.kind === 'rail'),
+    axes: true,
+  })
+  const [selected, setSelected] = useState<Metric>()
+  const resetView = {
+    ...home,
+    yaw: (scene.bodies[0]?.angle ?? 0) > 0 && scene.bodies[0]?.kind === 'rail' ? -0.38 : 0.38,
+  }
+  const [camera, setCamera] = useState(resetView)
+  const [front, setFront] = useState(false)
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const geom = useMemo(() => (live ? geometry(scene, result) : null), [scene, result, live])
+  const [size, resize] = useState(0)
+  const [grabbing, setGrabbing] = useState(false)
+  const pointers = useRef(new Map<number, { x: number; y: number }>())
+  const pace = end > 25 ? end / 10 : end < 0.45 ? end / 2 : 1
+  const mobileLayers = Object.keys(layerNames) as (keyof Layers)[]
+  const movingMetrics = metrics.filter((m) => frame && Object.hasOwn(frame.values, m.key))
+  const summary =
+    scene.domain === 'circular'
+      ? ['vx', 'vy', 'a'].map((key) => metrics.find((m) => m.key === key)!)
+      : scene.domain === 'field'
+        ? metrics.filter((m) => ['x', 'y', 'v'].includes(m.key.split('.').at(-1)!)).slice(0, 3)
+        : (live ? movingMetrics : metrics).slice(0, 3)
+  const pick = (i: number) => {
+    setPlaying(false)
+    seek(Math.max(0, Math.min(frames.length - 1, i)))
+  }
+  function toggle() {
+    if (!playing && index === frames.length - 1) seek(0)
+    setPlaying(!playing)
+  }
+  useLayoutEffect(() => {
+    if (!canvas.current) return
+    const target = canvas.current
+    const observer = new ResizeObserver(() => resize((n) => n + 1))
+    observer.observe(target)
+    function wheel(e: WheelEvent) {
+      e.preventDefault()
+      setCamera((v) => ({ ...v, zoom: Math.max(0.48, Math.min(4, v.zoom * Math.exp(-e.deltaY * 0.001))) }))
+    }
+    target.addEventListener('wheel', wheel, { passive: false })
+    return () => {
+      observer.disconnect()
+      target.removeEventListener('wheel', wheel)
+    }
+  }, [live])
+  useLayoutEffect(() => {
+    if (canvas.current && geom) render(canvas.current, geom, index, camera, layers)
+  }, [index, camera, layers, geom, size])
+  useEffect(() => {
+    if (!playing || !end || !frame) return
+    const start = performance.now(),
+      time = frame.t
+    let id = 0
+    const animate = (now: number) => {
+      const t = Math.min(end, time + ((now - start) / 1000) * speed * pace)
+      seek(nearest(frames, t))
+      if (t >= end) setPlaying(false)
+      else id = requestAnimationFrame(animate)
+    }
+    id = requestAnimationFrame(animate)
+    return () => cancelAnimationFrame(id)
+  }, [playing, speed, result])
+  useEffect(() => {
+    if (!expanded) return
+    document.body.classList.add('immersive')
+    const close = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setExpanded(false)
+    }
+    window.addEventListener('keydown', close)
+    return () => {
+      document.body.classList.remove('immersive')
+      window.removeEventListener('keydown', close)
+    }
+  }, [expanded])
+  function release(id: number) {
+    pointers.current.delete(id)
+    setGrabbing(pointers.current.size > 0)
+  }
+  return (
+    <section className={'scene panel' + (expanded ? ' expanded' : '')} aria-label="物理场景">
+      <div className={'world' + (!live ? ' flat' : '')}>
+        <div className="world-title">
+          {live ? <Box /> : <Waypoints />}
+          {live ? '三维场景' : '实验示意图'}
+        </div>
+        <div className="view-tools">
+          {live && (
+            <>
+              <button
+                title={front ? '切换立体视图' : '切换正视图'}
+                className={front ? 'on' : ''}
+                onClick={() => {
+                  setCamera(front ? resetView : { yaw: 0, pitch: 0, zoom: 1 })
+                  setFront(!front)
+                }}
+              >
+                <View size={17} />
+                {front ? '立体' : '正视'}
+              </button>
+              <button
+                title="重置视角"
+                onClick={() => {
+                  setCamera(resetView)
+                  setFront(false)
+                }}
+              >
+                <RotateCcw size={17} />
+              </button>
+            </>
+          )}
+          <button title={expanded ? '退出全屏' : '全屏查看'} onClick={() => setExpanded(!expanded)}>
+            {expanded ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
+          </button>
+        </div>
+        {live ? (
+          <>
+            <canvas
+              ref={canvas}
+              aria-label="交互式三维实验，拖动旋转，滚轮或双指缩放"
+              style={{ cursor: grabbing ? 'grabbing' : 'grab' }}
+              onPointerDown={(e) => {
+                e.currentTarget.setPointerCapture(e.pointerId)
+                pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+                setGrabbing(true)
+              }}
+              onPointerMove={(e) => {
+                const p = pointers.current.get(e.pointerId)
+                if (!p) return
+                const x = e.clientX,
+                  y = e.clientY
+                const other = [...pointers.current.entries()].find(([id]) => id !== e.pointerId)?.[1]
+                if (other) {
+                  const k =
+                    Math.hypot(x - other.x, y - other.y) /
+                    Math.max(1, Math.hypot(p.x - other.x, p.y - other.y))
+                  setCamera((v) => ({ ...v, zoom: Math.max(0.48, Math.min(4, v.zoom * k)) }))
+                } else {
+                  setFront(false)
+                  setCamera((v) => ({
+                    ...v,
+                    yaw: v.yaw - (x - p.x) * 0.009,
+                    pitch: Math.min(1.47, Math.max(0, v.pitch + (y - p.y) * 0.008)),
+                  }))
+                }
+                pointers.current.set(e.pointerId, { x, y })
+              }}
+              onPointerUp={(e) => release(e.pointerId)}
+              onPointerCancel={(e) => release(e.pointerId)}
+              onLostPointerCapture={(e) => release(e.pointerId)}
+            />
+            <div className="layers">
+              {mobileLayers.map((k) => {
+                if (k === 'force' && !frames.some((f) => f.bodies.some((b) => b.forces.length))) return null
+                if (k === 'acceleration' && scene.domain === 'collision') return null
+                return (
+                  <button
+                    key={k}
+                    onClick={() => setLayers({ ...layers, [k]: !layers[k] })}
+                    aria-pressed={layers[k]}
+                  >
+                    <span>{layers[k] && <Check strokeWidth={3.4} size={11} />}</span>
+                    {layerNames[k]}
+                  </button>
+                )
+              })}
+            </div>
+            <div className="world-hint">
+              <MousePointer2 size={13} />
+              拖动旋转 · 滚轮缩放
+            </div>
+          </>
+        ) : (
+          <div className="diagram">
+            <ModuleDiagram scene={scene} solution={result} />
+          </div>
+        )}
+      </div>
+      {live && (
+        <div className="player">
+          <button title="回到起点" onClick={() => pick(0)}>
+            <RotateCcw size={17} />
+          </button>
+          <button title="上一帧" disabled={!index} onClick={() => pick(index - 1)}>
+            <SkipBack fill="currentColor" size={15} />
+          </button>
+          <button title={playing ? '暂停' : '播放'} className="primary play" onClick={toggle}>
+            {playing ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" />}
+          </button>
+          <button title="下一帧" disabled={index === frames.length - 1} onClick={() => pick(index + 1)}>
+            <SkipForward fill="currentColor" size={15} />
+          </button>
+          <input
+            type="range"
+            aria-label="播放进度"
+            min={0}
+            max={frames.length - 1}
+            step={1}
+            value={index}
+            style={{ backgroundSize: (100 * index) / (frames.length - 1) + '% 100%' }}
+            onChange={(e) => pick(+e.target.value)}
+          />
+          <span className="time">
+            <b>{end > 999 ? fmt(frame.t, 0) : end < 0.1 ? fmt(frame.t, 5) : frame.t.toFixed(2)}</b> /{' '}
+            {end > 999 ? fmt(end, 0) : end < 0.1 ? fmt(end, 5) : end.toFixed(2)} s
+          </span>
+          <label className="rates">
+            <select aria-label="播放速度" value={speed} onChange={(e) => setSpeed(+e.target.value)}>
+              {[0.25, 0.5, 1, 1.5, 2].map((r) => (
+                <option key={r} value={r}>
+                  {fmt(r * pace, 2)}×
+                </option>
+              ))}
+            </select>
+            <ChevronDown size={13} />
+          </label>
+        </div>
+      )}
+      <div className="values">
+        {summary.map((m, i) => (
+          <button
+            disabled={!live}
+            title={live ? '展开' + m.label + '图像' : m.label}
+            className={'value tone' + i}
+            key={m.key}
+            onClick={() => setSelected(selected?.key === m.key ? undefined : m)}
+          >
+            <div>
+              <span className="vlabel">
+                <i>{m.symbol}</i>
+                {m.label.replace(/碰后|末(?=速|加)/g, '')}
+              </span>
+              <div className="num">
+                {fmt(live ? frame.values[m.key] : m.value, 3)} <small>{m.unit}</small>
+              </div>
+            </div>
+            {live && <Graph mini result={result} metric={m} index={index} />}
+          </button>
+        ))}
+      </div>
+      {live && selected && movingMetrics.some((m) => m.key === selected.key) && (
+        <div className="expanded-chart">
+          <Graph
+            metric={movingMetrics.find((m) => m.key === selected.key)!}
+            result={result}
+            index={index}
+            seek={pick}
+          />
+        </div>
+      )}
+    </section>
+  )
+}
