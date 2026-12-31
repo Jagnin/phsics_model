@@ -1,0 +1,42 @@
+{
+  "name": "zhiheng-physics",
+  "version": "0.1.0",
+  "description": "知衡物理 · 交互式物理解题与三维实验室",
+  "scripts": {
+    "test": "node --import tsx --test tests/*.test.ts",
+    "dev": "vite --host 127.0.0.1",
+    "preview": "vite preview --host 127.0.0.1",
+    "build": "tsc --noEmit && vite build",
+    "test:ui": "playwright test"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Jagnin/phsics_model.git"
+  },
+  "type": "module",
+  "bugs": {
+    "url": "https://github.com/Jagnin/phsics_model/issues"
+  },
+  "homepage": "https://github.com/Jagnin/phsics_model#readme",
+  "dependencies": {
+    "katex": "^0.19.6",
+    "lucide-react": "^1.97.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "^0.188.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/katex": "^0.16.8",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.188.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "tsx": "^4.23.18",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  },
+  "private": true
+}
