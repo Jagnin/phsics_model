@@ -59,11 +59,12 @@ export function ExamView({ report: r, text, edit }: { report: ExamReport; text: 
             {r.answers.map((a) => (
               <div data-key={a.key} key={a.key}>
                 <span>{a.label}</span>
-                {a.value !== undefined && a.key !== 'returns' && (
+                {a.value !== undefined && a.key !== 'returns' && a.key !== 'chargeSign' && (
                   <strong>
                     {Number(a.value.toPrecision(7))} <small>{a.unit}</small>
                   </strong>
                 )}
+                {a.key === 'chargeSign' && <strong>{a.value === -1 ? '负电' : '正电'}</strong>}
                 {a.tex && <Equation source={a.tex} />}
               </div>
             ))}

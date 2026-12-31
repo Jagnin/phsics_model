@@ -1,6 +1,6 @@
 import { guard, close, positive, tex, val } from '../modBase'
 import { slideBoard } from './board'
-import { Measurements, select, split } from './measure'
+import { Measurements, split } from './measure'
 import type { ExamReport, Answer, Working } from './types'
 
 type Bend = { mass: number; radius: number; normal: number; g: number; sin: number; cos: number }
@@ -21,12 +21,15 @@ export function recoverFlight(p: Bend) {
     vx = entry * c,
     vy = entry * s,
     t = vy / g
-  const dx = vx * t + r * s,
-    dy = 0.5 * g * t * t + rise
+  const airX = vx * t,
+    airY = 0.5 * g * t * t,
+    arcX = r * s
+  const dx = airX + arcX,
+    dy = airY + rise
   close(m * g + (m * base ** 2) / r, n, '最低点的法向力')
   close(vx * vx + 2 * g * dy, base2, '全程机械能')
   close(vy * c, vx * s, '切线入轨')
-  return { base, entry, vx, t, dx, dy, rise }
+  return { base, entry, vx, t, dx, dy, rise, airX, airY, arcX }
 }
 
 export function headOn(m: number, M: number, u: number, v: number, e: number) {
@@ -63,6 +66,10 @@ export function transfer(p: Bend, plate?: Receiver): ExamReport {
     { key: 'bottom', label: '轨道最低点速率', value: f.base, unit: 'm/s' },
     { key: 'horizontal', label: '抛出点到最低点 · 水平距离', value: f.dx, unit: 'm' },
     { key: 'vertical', label: '抛出点到最低点 · 竖直距离', value: f.dy, unit: 'm' },
+    { key: 'airHorizontal', label: '抛出点到入轨点 · 水平距离', value: f.airX, unit: 'm' },
+    { key: 'airVertical', label: '抛出点到入轨点 · 竖直距离', value: f.airY, unit: 'm' },
+    { key: 'arcHorizontal', label: '入轨点到最低点 · 水平距离', value: f.arcX, unit: 'm' },
+    { key: 'arcVertical', label: '入轨点到最低点 · 竖直距离', value: f.rise, unit: 'm' },
     { key: 'entry', label: '入轨速率', value: f.entry, unit: 'm/s' },
     { key: 'flight', label: '平抛时间', value: f.t, unit: 's' },
     { key: 'launch', label: '水平初速', value: f.vx, unit: 'm/s' },
@@ -82,18 +89,20 @@ export function transfer(p: Bend, plate?: Receiver): ExamReport {
     {
       title: '从压力反推最低点速率',
       detail: '传感器读数等于轨道对滑块的支持力大小。合力指向圆心。',
-      tex: tex`N-mg=\frac{mv_C^2}{R}`,
+      tex: tex`N-mg=\frac{mv_{\rm bottom}^2}{R}`,
     },
     {
       title: '沿圆弧回推入轨速度',
       detail: '入轨点比最低点高 ' + show(f.rise) + ' m。法向力不做功，入轨速率为 ' + show(f.entry) + ' m/s。',
-      tex: tex`v_B^2=v_C^2-2gR(1-\cos\theta)`,
+      tex: tex`v_{\rm in}^2=v_{\rm bottom}^2-2gR(1-\cos\theta)`,
     },
     {
       title: '用切向条件接上平抛',
       detail:
-        '竖直分速度从零增加到入轨速度的竖直分量。飞行 ' + show(f.t) + ' s，两个方向的距离都要计入圆弧投影。',
-      tex: tex`t=\frac{v_B\sin\theta}{g},\quad x=v_Bt\cos\theta+R\sin\theta,\quad h=\frac12gt^2+R(1-\cos\theta)`,
+        '竖直分速度从零增加到入轨速度的竖直分量。飞行 ' +
+        show(f.t) +
+        ' s，下面两式的第一项是平抛段距离，第二项是圆弧段距离。两项相加才是抛出点到最低点的距离。',
+      tex: tex`t=\frac{v_{\rm in}\sin\theta}{g},\quad x=v_{\rm in}t\cos\theta+R\sin\theta,\quad h=\frac12gt^2+R(1-\cos\theta)`,
     },
   ]
   const checks = ['支持力、切向速度和全程机械能已回代。']
@@ -119,7 +128,7 @@ export function transfer(p: Bend, plate?: Receiver): ExamReport {
           '碰撞历时极短，板上的物块还来不及获得有限的摩擦冲量。记入射质量为 m，板质量为 M，板上物块质量为 x。碰后板速 ' +
           show(collision.b) +
           ' m/s。',
-        tex: tex`V=\frac{2m}{m+M}v_C`,
+        tex: tex`V=\frac{2m}{m+M}v_{\rm bottom}`,
       },
       {
         title: '比较滑离与共速两种终点',
@@ -223,14 +232,80 @@ export function parseTransfer(text: string): ExamReport | null {
   const mass = q.get(/m_?2|m|入射质量|质量/, 'kg', '入射物质量')
   q.done()
   const r = transfer({ mass, radius, normal, g, sin: s, cos: c }, plate)
-  return select(r, query.replace(/水平距离和竖直距离/g, '水平距离、竖直距离'), [
-    [/最低点.*速|经过.*?速|底端.*速/, ['bottom']],
-    [/水平距离/, ['horizontal']],
-    [/竖直距离|高度差/, ['vertical']],
-    [/入轨.*速/, ['entry']],
-    [/飞行时间|平抛时间/, ['flight']],
-    [/初速/, ['launch']],
-    [/板.*速度/, ['boardSpeed']],
-    [/热量|摩擦热|生热/, plate?.blockMass === undefined ? ['heatLaw', 'criticalMass'] : ['heat']],
-  ])
+  // Resolve point names in the statement before selecting a velocity or a
+  // displacement. Distances are symmetric and may share a pair of endpoints.
+  const launch = given.match(/(?:位置|抛出点|平抛起点)([A-Z])|从([A-Z])(?:点|处)[^,。]*抛出/)
+  const entry = given.match(/(?:从|由|在)([A-Z])(?:点|处)(?:进入|入轨)|(?:入轨点|切点)([A-Z])/)
+  const incoming = given.match(/(P_?\d+)[^。;]{0,64}?抛出/)?.[1].replace('_', '')
+  const pointIds = [launch?.[1] ?? launch?.[2], entry?.[1] ?? entry?.[2], bottomPoint]
+  const named = pointIds.filter(Boolean)
+  guard(named.length === new Set(named).size, '请确认各点名称不同。')
+  const chosen = new Set<string>()
+  const add = (key: string, part: string) => {
+    if (r.answers.some((a) => a.key === key)) chosen.add(key)
+    else r.missing.push('需补充条件 · ' + part)
+  }
+  for (const question of query.split(/\(\d+\)|[;。?]/)) {
+    let pair = ''
+    for (const part of question.replace(/时,/g, '时').split(/[、,及]|和(?=竖直|水平)/)) {
+      if (!part || /^(?:求|试求)$/.test(part)) continue
+      const missing = () => r.missing.push('需确认所求量或点位 · ' + part)
+      if (/加速度|角速度|相对速度|速度变化|速率变化|时间差|方向|位移大小/.test(part)) {
+        missing()
+        continue
+      }
+      const body = part.match(/P_?\d+/)?.[0].replace('_', '')
+      if (/热量|摩擦热|生热/.test(part)) {
+        if (body && body === incoming) {
+          missing()
+          continue
+        }
+        if (plate?.blockMass === undefined && plate) {
+          add('heatLaw', part)
+          add('criticalMass', part)
+        } else add('heat', part)
+        continue
+      }
+      if (body && body !== incoming) {
+        missing()
+        continue
+      }
+      const points = Array.from(
+        part.replace(/P_?\d+/g, '').matchAll(/平抛起点|抛出点|入轨点?|切点|最低点|底端|[A-Z]/g),
+        ([p]) =>
+          p.length === 1 ? pointIds.indexOf(p) : /最低点|底端/.test(p) ? 2 : /入轨|切点/.test(p) ? 1 : 0,
+      )
+      if (points.includes(-1)) {
+        missing()
+        pair = '?'
+        continue
+      }
+      if (/水平距离|竖直距离|高度差/.test(part)) {
+        if (points.length) pair = [...new Set(points)].sort().join('')
+        const vertical = /竖直距离|高度差/.test(part)
+        const key =
+          pair === '01'
+            ? vertical
+              ? 'airVertical'
+              : 'airHorizontal'
+            : pair === '12'
+              ? vertical
+                ? 'arcVertical'
+                : 'arcHorizontal'
+              : pair === '' || pair === '02'
+                ? vertical
+                  ? 'vertical'
+                  : 'horizontal'
+                : null
+        if (key) add(key, part)
+        else missing()
+      } else if (/飞行时间|平抛时间/.test(part)) add('flight', part)
+      else if (/初速/.test(part) && !points.some((x) => x !== 0)) add('launch', part)
+      else if (/板.*速度/.test(part)) add('boardSpeed', part)
+      else if (/速/.test(part) && points.length === 1) add(['launch', 'entry', 'bottom'][points[0]], part)
+      else missing()
+    }
+  }
+  guard(chosen.size, '请明确所求物理量与对应的物体和位置。')
+  return { ...r, answers: r.answers.filter((a) => chosen.has(a.key)) }
 }

@@ -1,3 +1,5 @@
+import { parseSpringChain } from './springChain'
+import { parseRegions } from './regions'
 import { parseBoard } from './parseBoard'
 import { parseWallReturn } from './wallReturn'
 import { parseTransfer } from './transfer'
@@ -14,7 +16,9 @@ export function derive(text: string): ExamReport | null {
     parseBoard(text) ??
     parseTransfer(text) ??
     parseOscillation(text) ??
-    parseResonance(text)
+    parseResonance(text) ??
+    parseSpringChain(text) ??
+    parseRegions(text)
   if (!r) return null
   guard(
     r.answers.length && r.steps.length && r.conditions.length && r.checks.length,

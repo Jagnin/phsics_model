@@ -20,8 +20,23 @@ function product(a: Vec, b: Vec) {
   return s
 }
 function square(n: number) {
-  return Array.from({ length: n }, () => new Float64Array(n))
+  const data = new Float64Array(n * n)
+  return Array.from({ length: n }, (_, i) => data.subarray(i * n, (i + 1) * n))
 }
+
+// Each solve owns its scratch space until the final residual check. Only
+// small, common contact sizes are retained. No impulses or factors are reused.
+function workspace(n: number) {
+  return {
+    A: square(n),
+    J: square(n),
+    order: new Int32Array(n),
+    out: new Float64Array(n),
+    norm: new Float64Array(n),
+  }
+}
+type Work = ReturnType<typeof workspace>
+const spare = new Map<number, Work>()
 
 // Solve disconnected groups on separate scales. A large impact elsewhere
 // must not hide a small sustained reaction at an independent point.
@@ -54,9 +69,8 @@ function components(W: number[][], count: number) {
 
 /** Pivoted Cholesky certificate on correlation scales. Exact zero pivots are
  * expected for redundant points, but their remaining cross terms must vanish. */
-function verify(W: number[][], root: Vec) {
-  const n = root.length,
-    A = square(n)
+function verify(W: number[][], root: Vec, { A, order }: Work) {
+  const n = root.length
   for (let i = 0; i < n; i++)
     for (let j = 0; j <= i; j++) {
       const a = W[i][j],
@@ -64,6 +78,7 @@ function verify(W: number[][], root: Vec) {
       check(Number.isFinite(a) && Number.isFinite(b))
       if (!root[i] || !root[j]) {
         check(!a && !b)
+        A[i][j] = A[j][i] = 0
         continue
       }
       const x = a / root[i] / root[j],
@@ -71,7 +86,7 @@ function verify(W: number[][], root: Vec) {
       check(Math.abs(x - y) <= 2e-10 && Math.abs(x) <= 1 + 2e-10)
       A[i][j] = A[j][i] = (x + y) / 2
     }
-  const order = Array.from({ length: n }, (_, i) => i)
+  for (let i = 0; i < n; i++) order[i] = i
   for (let k = 0; k < n; k++) {
     let best = k
     for (let i = k + 1; i < n; i++) if (A[order[i]][order[i]] > A[order[best]][order[best]]) best = i
@@ -97,10 +112,9 @@ function verify(W: number[][], root: Vec) {
 /** Rank-revealing row orthogonalization gives the minimum norm correction
  * of a consistent system. Inconsistent trial active sets are checked anew
  * against ALL original rows. No diagonal springs are added to the model. */
-function correction(J: Matrix, rhs: Vec) {
-  const n = J.length,
-    out = new Float64Array(n),
-    norm = new Float64Array(n)
+function correction(J: Matrix, rhs: Vec, { out, norm }: Work) {
+  const n = J.length
+  out.fill(0)
   let largest = 0
   for (let i = 0; i < n; i++) {
     norm[i] = product(J[i], J[i])
@@ -146,9 +160,7 @@ export function solveCone(
   const count = contacts.length,
     n = 3 * count
   check(W.length === n && free.length === n, '每个接触点需要一个法向分量和两个切向分量。')
-  const root = new Float64Array(n),
-    scale = new Float64Array(n),
-    b = new Float64Array(n)
+  const root = new Float64Array(n)
   for (let i = 0; i < n; i++) {
     check(
       Array.isArray(W[i]) &&
@@ -177,7 +189,22 @@ export function solveCone(
     }
     return { lambda, residual }
   }
-  verify(W, root)
+  const work = spare.get(n) ?? workspace(n)
+  spare.delete(n)
+  try {
+    return connectedCone(W, free, contacts, root, work)
+  } finally {
+    if (n <= 48) spare.set(n, work)
+  }
+}
+
+function connectedCone(W: number[][], free: number[], contacts: ConeContact[], root: Vec, work: Work) {
+  const { A, J } = work
+  const n = root.length,
+    count = contacts.length
+  const scale = new Float64Array(n),
+    b = new Float64Array(n)
+  verify(W, root, work)
   const law = Array.from(contacts, (contact) => {
     check(contact && typeof contact === 'object', '每个接触点需要给出摩擦因数。')
     const { mu, staticMu = mu, slide } = contact
@@ -215,7 +242,6 @@ export function solveCone(
   }
   if (!unit) return { lambda: Array(n).fill(0), residual: 0 }
   check(Number.isFinite(unit), failed)
-  const A = square(n)
   for (let i = 0; i < n; i++) {
     b[i] = free[i] / scale[i] / unit
     check(Number.isFinite(b[i]), failed)
@@ -225,8 +251,7 @@ export function solveCone(
     }
     if (i % 3 === 2) law[(i - 2) / 3].rate = 1 / (Math.max(A[i][i], A[i - 1][i - 1]) || 1)
   }
-  const J = square(n),
-    rhs = new Float64Array(n),
+  const rhs = new Float64Array(n),
     y = new Float64Array(n)
   const x = new Float64Array(n)
   // Natural map of the unilateral normal condition and the 2D disk projection.
@@ -358,7 +383,7 @@ export function solveCone(
         J[j][i + 2] *= weight
       }
     }
-    const d = correction(J, rhs)
+    const d = correction(J, rhs, work)
     for (let i = 0; weighted && i < n; i += 3) {
       const weight = Math.sqrt(Math.max(1e-8, x[i] * law[i / 3].cap))
       d[i + 1] *= weight

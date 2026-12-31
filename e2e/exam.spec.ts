@@ -1,3 +1,4 @@
+import inputs from '../bench/exam-inputs.json' with { type: 'json' }
 import { test, expect, type Page } from '@playwright/test'
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
 async function begin(p: Page, text?: string) {
@@ -53,4 +54,25 @@ test('斜面上滑先减速再掉头，初态问题只展示初始值', async ({
   await button(p, '确认模型并求解').click()
   await expect(p.locator('.results .metric')).toHaveCount(1)
   await expect(p.locator('.results')).toContainText('-6.73205')
+})
+test('分区轨迹只展示已经解出的量，提示未解条件', async ({ page: p }) => {
+  await p.setViewportSize({ width: 375, height: 812 })
+  await begin(p, inputs.h2)
+  await expect(p.getByRole('alert')).toContainText('第三次')
+  await button(p, '确认条件并查看推导').click()
+  await expect(p.getByRole('alert')).toContainText('此问未解')
+  await expect(p.locator('.exam-results > div')).toHaveCount(3)
+  await expect(p.locator('[data-key=chargeSign]')).toContainText('负电')
+  await expect(p.locator('[data-key=voltage] .katex')).toHaveCount(1)
+  await expect(p.locator('.katex-error')).toHaveCount(0)
+  expect(await p.locator('.modal-content').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+})
+test('弹簧综合题的关系式与适用条件同步显示', async ({ page: p }) => {
+  await begin(p, inputs.h3)
+  await button(p, '确认条件并查看推导').click()
+  await expect(p.locator('[data-key=friction] .katex')).toHaveCount(1)
+  await expect(p.locator('.exam-results > div')).toHaveCount(3)
+  await expect(p.locator('.exam')).toContainText('匀减速')
+  await expect(p.locator('.katex-error')).toHaveCount(0)
+  await expect(p.getByRole('alert')).toHaveCount(0)
 })

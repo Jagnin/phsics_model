@@ -132,14 +132,16 @@ export function parseOscillation(text: string): ExamReport | null {
   guard(
     /足够长|无限长/.test(given) &&
       /两侧|均为|相同/.test(given) &&
-      /第一次|首次/.test(given) &&
+      /第[一1]次|首次/.test(given) &&
       !/开关|断开|反向|相反|碰撞|不同|第二根|两根|多根|击穿后|电源|带有初始电荷|变化的磁场|短接|绝缘棒|电阻为[^零]|电阻不为|电阻不能/.test(
         given,
       ),
     '需要一根棒、足够长的对称轨道和连续的理想回路。',
   )
   guard(
-    !/第二|第[2-9]|第n|第[二三四五六七八九十]|末次|最后.*(?:电荷|能量|储能)/.test(query),
+    !/第(?:[2-9]|1\d|n|[二三四五六七八九十])|末次|再次|(?:返回|最终|最后|初始|停止|静止|最高点|上滑)[^。;、]{0,16}(?:电荷|电量|电压|能量|电能|电场能|储能|用时)/.test(
+      query,
+    ),
     '请注明首次过谷读数，或询问全程时间与总摩擦热。',
   )
   guard(
@@ -158,7 +160,13 @@ export function parseOscillation(text: string): ExamReport | null {
   }
   const m = q.get(/(?:m|质量)/, 'kg', '棒的质量'),
     g = q.get(/(?:g|重力加速度)/, 'm/s2', '重力加速度')
-  const v = q.get(/(?:v1?|速度|速率)/, 'm/s', '首次过谷速率')
+  // Consume a speed only if its own clause says it is the first valley
+  // crossing. A first climb or a later return is a different boundary value.
+  const v = q.get(
+    /(?:第一次|首次)(?:运动|滑动)?(?:通过|到达|经过|滑过|过|抵达|滑到|滑至|到)?(?:导轨的?)?(?:最低点|谷底|最低处)(?:时|瞬间)?[,的]?(?:速度|速率|速率大小|速度大小)?(?:为|是)?(?:v_?1?)?/,
+    'm/s',
+    '首次过谷速率（例如“首次到达最低点时速率2m/s”）',
+  )
   q.done()
   return select(oscillation(m, g, v, side, side, load), query, [
     [/电荷量|电量/, ['charge']],

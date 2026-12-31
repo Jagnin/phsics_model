@@ -346,3 +346,42 @@ test('摩擦锥 21 · 旋转切面正交基，换回世界坐标后的反力不�
   const alternate = resolve(transformed, mul(R, b), [{ mu: 0.5 }])
   same(mul(Rt, alternate.l), primary)
 })
+test('摩擦锥 22 · 同尺寸接触轮换并穿插异常，独立结果和零行不受上次矩阵影响', () => {
+  const W = [
+    [1, 0.3, -0.2],
+    [0.3, 2, 0],
+    [-0.2, 0, 1],
+  ]
+  const b = [-1, 0.2, -0.3],
+    c = [{ mu: 0.5 }]
+  const out = solveCone(W, b, c)
+  const saved = structuredClone(out)
+  for (let i = 0; i < 3; i++) {
+    assert.throws(
+      () =>
+        solveCone(
+          [
+            [1, 0.9, 0],
+            [0.9, 0.1, 0],
+            [0, 0, 0],
+          ],
+          b,
+          c,
+        ),
+      /半正定/,
+    )
+    const normal = solveCone(
+      [
+        [2, 0, 0],
+        [0, 0, 0],
+        [0, 0, 0],
+      ],
+      [-6, 0, 0],
+      [{ mu: 0 }],
+    )
+    same(normal.lambda, [3, 0, 0])
+    same(solveCone(I, [-1, 3, 4], c).lambda, [1, -0.3, -0.4])
+    assert.deepEqual(solveCone(W, b, c), saved)
+    assert.deepEqual(out, saved)
+  }
+})
