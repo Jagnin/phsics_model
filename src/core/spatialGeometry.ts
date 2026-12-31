@@ -1,0 +1,257 @@
+import { Vector3 as V, Quaternion } from 'three'
+import { guard } from './modBase'
+import type { XYZ, Body, Scene, Surface, Probe, Pair3 } from './types'
+import { moments, probes, solidTarget } from './spatialSchema'
+
+export const vec = (p?: XYZ) => (p ? new V(...p) : new V())
+export const xyz = (v: V): XYZ => [v.x, v.y, v.z]
+export const cross = (u: V, v: V) => new V().crossVectors(u, v)
+export type Rigid = { p: V; v: V; q: Quaternion; L: V }
+export type Phase3 = { b: Rigid[]; work: number; heat: number }
+export function inertiaProduct(I: V, q: Quaternion, x: V, inverse = false) {
+  const v = x.clone().applyQuaternion(q.clone().conjugate())
+  return (inverse ? v.divide(I) : v.multiply(I)).applyQuaternion(q)
+}
+export function initial(b: Body): Rigid {
+  const q = new Quaternion(...(b.quaternion ?? [0, 0, 0, 1])).normalize()
+  return { p: vec(b.center), v: vec(b.linear), q, L: inertiaProduct(vec(moments(b)), q, vec(b.angular)) }
+}
+export type PairSite = {
+  index: number
+  pair: Pair3
+  i: number
+  j: number
+  pa: Probe
+  pb?: Probe
+  surface?: Surface
+  rim?: number
+  target?: { body: Body; reverse: boolean }
+}
+export function makeSites(s: Scene) {
+  const out: PairSite[] = []
+  s.pairs?.forEach((pair, index) => {
+    const i = s.bodies.findIndex((b) => b.id === pair.a),
+      j = s.bodies.findIndex((b) => b.id === pair.b)
+    if (j >= 0 && (solidTarget(s.bodies[i]) || solidTarget(s.bodies[j]))) {
+      const reverse = solidTarget(s.bodies[i])
+      const target = { body: s.bodies[reverse ? i : j], reverse }
+      for (const pa of probes(s.bodies[reverse ? j : i])) out.push({ index, pair, i, j, pa, target })
+      return
+    }
+    for (const pa of probes(s.bodies[i])) {
+      const data = { index, pair, i, j, pa }
+      if (j < 0)
+        out.push({
+          ...data,
+          surface: s.surfaces!.find((r) => r.id === pair.b),
+          rim: s.bodies[i].solid === 'cylinder' && !s.bodies[i].probes ? s.bodies[i].radius : undefined,
+        })
+      else for (const pb of probes(s.bodies[j])) out.push({ ...data, pb })
+    }
+  })
+  return out
+}
+function radial(d: V, v: V, sign: number, R: number) {
+  const l = d.length(),
+    u = l ? d.multiplyScalar(1 / l) : new V(1, 0, 0)
+  const nd = v
+    .clone()
+    .addScaledVector(u, -u.dot(v))
+    .multiplyScalar(sign / Math.max(l, 1e-12))
+  return { gap: sign * (l - R), n: u.multiplyScalar(sign), nd }
+}
+/** Signed distance and time derivative of its unit gradient. The surface normal
+ * points into the allowed region. For a sphere probe the centre is offset by r. */
+export function surfaceDistance(s: Surface, p: V, v: V) {
+  const d = p.clone().sub(vec(s.origin)),
+    a = vec(s.axis).normalize()
+  const sign = s.inside ? -1 : 1,
+    R = s.radius!
+  if (s.kind === 'plane') return { gap: a.dot(d), n: a, nd: new V() }
+  if (s.kind === 'sphere') return radial(d, v, sign, R)
+  const h = d.dot(a),
+    hd = v.dot(a),
+    u = d.addScaledVector(a, -h),
+    ud = v.clone().addScaledVector(a, -hd)
+  if (s.kind === 'cylinder') return radial(u, ud, sign, R)
+  if (s.kind === 'torus') {
+    // Project onto the circular centreline. The foot moves around the
+    // ring, so its velocity must be removed before differentiating n.
+    const rho = u.length(),
+      M = s.majorRadius!
+    if (rho < 1e-12) return { gap: sign * (Math.hypot(M, h) - R), n: a, nd: new V() }
+    const e = u.divideScalar(rho)
+    const de = ud.addScaledVector(e, -ud.dot(e)).divideScalar(rho)
+    const diff = e.multiplyScalar(rho - M).addScaledVector(a, h)
+    return radial(diff, v.clone().addScaledVector(de, -M), sign, R)
+  }
+  // Minimize (t−ρ)²+(t²/(2R)−h)² over radial coordinate t≥0.
+  // Above the focus the positive minimum lies beyond sqrt(2R(h−R)).
+  const rho = u.length(),
+    lower = Math.sqrt(Math.max(0, 2 * R * (h - R)))
+  if (rho < 1e-12 && h >= R) {
+    // The closest point is not unique on this remote axis. No admissible
+    // probe touches there, but the gap is needed for a broad-phase trial.
+    return { gap: Math.hypot(lower, R), n: a, nd: new V() }
+  }
+  let t = Math.max(rho, lower, Math.cbrt(2 * R * R * rho))
+  for (let j = 0; j < 45; j++) {
+    const c = (t * t) / (2 * R * R),
+      f = t * (1 - h / R + c) - rho
+    const next = Math.max(lower, t - f / (1 - h / R + 3 * c))
+    if (Math.abs(t - next) <= 2e-14 * (R + t)) {
+      t = next
+      break
+    }
+    t = next
+  }
+  const scale = 1 - h / R + 1.5 * (t / R) ** 2,
+    denom = 1 - h / R + 0.5 * (t / R) ** 2
+  guard(
+    scale > 0 && denom > 0 && Math.abs(t * denom - rho) < 1e-8 * (1 + rho),
+    '抛物面最近点不唯一或精度不足。',
+  )
+  // X is displacement from the axis to the foot of the perpendicular.
+  const X = rho > 0 ? u.multiplyScalar(t / rho) : u
+  const xd = ud.addScaledVector(X, hd / R)
+  xd.addScaledVector(X, -X.dot(xd) / (R * R * scale)).multiplyScalar(1 / denom)
+  const n = a
+    .clone()
+    .addScaledVector(X, -1 / R)
+    .normalize()
+  const nd = xd.addScaledVector(n, -n.dot(xd)).multiplyScalar(-1 / Math.hypot(t, R))
+  return { gap: (h - (t * t) / (2 * R)) * Math.hypot(1, t / R), n, nd }
+}
+export function tangentAxes(n: V): [V, V, V] {
+  const k = Math.abs(n.y) < 0.75 ? new V(0, 1, 0) : new V(0, 0, 1)
+  const e = cross(n, k).normalize()
+  return [n, e, cross(n, e)]
+}
+// Euclidean distance to a *finite*, moving solid. For an exterior point,
+// each exceeded bound contributes an orthogonal component to the offset.
+// The projection therefore also covers rounded paths around edges/corners.
+function finiteDistance(b: Body, p: V, v: V) {
+  const diff = new V(),
+    rate = new V()
+  let nearest = -Infinity,
+    nInside = new V()
+  const add = (gap: number, n: V, nd: V) => {
+    if (gap > nearest) {
+      nearest = gap
+      nInside = n
+    }
+    if (gap <= 0) return
+    diff.addScaledVector(n, gap)
+    rate.addScaledVector(n, v.dot(n)).addScaledVector(nd, gap)
+  }
+  const slab = (i: number, h: number) => {
+    const x = p.getComponent(i)
+    add(Math.abs(x) - h, new V().setComponent(i, x < 0 ? -1 : 1), new V())
+  }
+  if (b.solid === 'box') b.size!.forEach((l, i) => slab(i, l / 2))
+  else {
+    slab(1, b.height! / 2)
+    const d = radial(new V(p.x, 0, p.z), new V(v.x, 0, v.z), 1, b.radius!)
+    add(d.gap, d.n, d.nd)
+  }
+  return nearest > 0 ? radial(diff, rate, 1, 0) : { gap: nearest, n: nInside, nd: new V() }
+}
+function movingSolid(site: PairSite, z: Phase3, w: V[]) {
+  const { body, reverse } = site.target!,
+    { pa } = site
+  const a = reverse ? site.j : site.i,
+    b = reverse ? site.i : site.j,
+    A = z.b[a],
+    B = z.b[b]
+  const ca = vec(pa.local).applyQuaternion(A.q),
+    caRate = cross(w[a], ca)
+  const p = A.p.clone().add(ca).sub(B.p),
+    pd = A.v.clone().add(caRate).sub(B.v)
+  const local = B.q.clone().conjugate(),
+    rel = pd.clone().sub(cross(w[b], p))
+  const {
+    gap: distance,
+    n,
+    nd,
+  } = finiteDistance(body, p.clone().applyQuaternion(local), rel.clone().applyQuaternion(local))
+  n.applyQuaternion(B.q)
+  nd.applyQuaternion(B.q).add(cross(w[b], n))
+  const ra = ca.addScaledVector(n, -pa.radius),
+    rb = p.addScaledVector(n, -distance)
+  const rbRate = pd.addScaledVector(nd, -distance).addScaledVector(n, -n.dot(rel))
+  const u = A.v.clone().add(cross(w[a], ra)).sub(B.v).sub(cross(w[b], rb))
+  const bias = cross(w[a], caRate.addScaledVector(nd, -pa.radius)).sub(cross(w[b], rbRate))
+  const point = A.p.clone().add(ra)
+  if (reverse) {
+    n.negate()
+    nd.negate()
+    u.negate()
+    bias.negate()
+  }
+  const vn = n.dot(u),
+    vt = u.clone().addScaledVector(n, -vn)
+  return {
+    ...site,
+    ra: reverse ? rb : ra,
+    rb: reverse ? ra : rb,
+    bias,
+    point,
+    gap: distance - pa.radius,
+    n,
+    nd,
+    u,
+    vn,
+    vt,
+    axes: tangentAxes(n),
+  }
+}
+export function geometry3(site: PairSite, z: Phase3, w: V[]) {
+  if (site.target) return movingSolid(site, z, w)
+  const { i, j, pa, pb, surface } = site
+  const A = z.b[i],
+    B = z.b[j],
+    ca = vec(pa.local).applyQuaternion(A.q),
+    cb = B ? vec(pb!.local).applyQuaternion(B.q) : new V()
+  // At each end of a cylinder the lowest rim point follows the projected
+  // plane normal. The material velocity and the motion of this locus differ.
+  const caRate = cross(w[i], ca)
+  if (site.rim) {
+    const n = vec(surface!.axis).normalize(),
+      axis = new V(0, 1, 0).applyQuaternion(A.q)
+    const d = n.dot(axis),
+      r = axis.clone().multiplyScalar(d).sub(n),
+      l = r.length()
+    if (l < 1e-7) {
+      guard(
+        n.dot(ca.clone().add(A.p).sub(vec(surface!.origin))) > 1e-6,
+        '圆柱端面与平面平行接触时请给定端面探针。侧放圆柱可将局部 Y 轴绕 X 轴旋转 90°。',
+      )
+    } else {
+      const da = cross(w[i], axis)
+      const dr = axis.clone().multiplyScalar(da.dot(n)).addScaledVector(da, d)
+      r.divideScalar(l)
+      ca.addScaledVector(r, site.rim)
+      caRate.addScaledVector(dr.addScaledVector(r, -dr.dot(r)), site.rim / l)
+    }
+  }
+  const p = A.p.clone().add(ca),
+    u = cross(w[i], ca).add(A.v)
+  if (B) {
+    p.sub(B.p).sub(cb)
+    u.sub(B.v).sub(cross(w[j], cb))
+  }
+  const { gap, n, nd } = surface ? surfaceDistance(surface, p, u) : radial(p, u, 1, pb!.radius)
+  const ra = ca.clone().addScaledVector(n, -pa.radius),
+    rb = cb.clone().addScaledVector(n, pb?.radius ?? 0)
+  const spin = w[i].clone().multiplyScalar(pa.radius)
+  if (B) spin.addScaledVector(w[j], pb!.radius)
+  const vn = n.dot(u)
+  u.sub(cross(spin, n))
+  const vt = u.clone().addScaledVector(n, -vn),
+    point = A.p.clone().add(ra)
+  // r = R(q)·local − radius·n, hence r' = ω×(R(q)·local) − radius·n'.
+  const bias = cross(w[i], caRate).sub(cross(spin, nd))
+  if (B) bias.sub(cross(w[j], cross(w[j], cb)))
+  return { ...site, ra, rb, bias, point, gap: gap - pa.radius, n, nd, u, vn, vt, axes: tangentAxes(n) }
+}
+export type Patch3 = ReturnType<typeof geometry3>

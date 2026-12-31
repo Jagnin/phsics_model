@@ -4,8 +4,9 @@ import type { Geometry, Rail } from './geometry'
 import { fmt } from '../core/solve'
 import { mechanismPainter } from './mechanismDraw'
 import { applicationPoints } from './mechanism'
+import { spatialPainter } from './spatialDraw'
 
-export type Camera = { yaw: number; pitch: number; zoom: number }
+export type Camera = { yaw: number; pitch: number; zoom: number; follow?: number }
 export type Layers = {
   force: boolean
   velocity: boolean
@@ -63,21 +64,25 @@ export function render(canvas: HTMLCanvasElement, g: Geometry, index: number, ca
   const single = frame.bodies.length === 1
   // Framing must not jump when a slider turns a corner or leaves a track.
   const angled = single && !!rails.length && !!g.angles[0] && g.phases.length === 1
-  const right0 = right.dot(center),
-    up0 = up.dot(center)
+  const follow = g.spatial && cam.follow !== undefined ? paths[cam.follow]?.[index] : undefined
+  const rightMid = right.dot(center),
+    upMid = up.dot(center)
+  const right0 = follow ? right.dot(follow) : rightMid,
+    up0 = follow ? up.dot(follow) : upMid
   let u = 0,
     v = 0
   for (const p of g.bounds) {
-    u = Math.max(u, Math.abs(p.dot(right) - right0))
-    v = Math.max(v, Math.abs(p.dot(up) - up0))
+    u = Math.max(u, Math.abs(p.dot(right) - rightMid))
+    v = Math.max(v, Math.abs(p.dot(up) - upMid))
   }
-  const px =
-    Math.min(
-      (w * (narrow ? 0.87 : 0.79)) / (2 * u + span * 0.065),
-      (h * (angled ? 0.805 : 0.74)) / (2 * v + span * 0.115),
-      (0.93 * w) / span,
-      ((g.apparatus ? 1.28 : 0.98) * h) / span,
-    ) * zoom
+  const fit = Math.min(
+    (w * (narrow ? 0.87 : 0.79)) / (2 * u + span * 0.065),
+    (h * (angled ? 0.805 : 0.74)) / (2 * v + span * 0.115),
+    (0.93 * w) / span,
+    ((g.spatial ? 1.5 : g.apparatus ? 1.28 : 0.98) * h) / span,
+  )
+  const close = follow ? (Math.min(w, h) * 0.34) / sizes[cam.follow!] : fit
+  const px = Math.max(fit, Math.min(fit * 5000, close)) * zoom
   const unit = px * span
   const ox = w * 0.5 + (narrow ? 5 : 8),
     oy = h * (angled ? 0.559 : 0.53)
@@ -149,16 +154,16 @@ export function render(canvas: HTMLCanvasElement, g: Geometry, index: number, ca
   }
   function grid() {
     c.save()
-    const mid = V(center.x, floor, 0)
+    const mid = V(center.x, floor, g.spatial ? center.z : 0)
     const step = span * 0.124
     const fp = project(mid)
     c.translate(fp.x, fp.y)
     if (Math.abs(sp) < 0.08) {
       c.transform(unit * 0.12, 0, 0, unit * 0.12, 0, 0)
     } else c.transform(cy * px * step, sy * sp * px * step, -sy * px * step, cy * sp * px * step, 0, 0)
-    const count = Math.min(150, Math.ceil((w + h) / (unit * 0.12 * Math.max(sp, 0.09))))
+    const count = Math.min(150, Math.ceil((w + h) / (unit * 0.12 * Math.max(Math.abs(sp), 0.09))))
     for (let i = -count; i <= count; i++) {
-      c.lineWidth = (i % 5 === 0 ? 1.2 : 0.82) / (unit * 0.12 * Math.max(sp, 0.38))
+      c.lineWidth = (i % 5 === 0 ? 1.2 : 0.82) / (unit * 0.12 * Math.max(Math.abs(sp), 0.38))
       c.strokeStyle = i % 5 === 0 ? '#98b1ce66' : '#9cb6d54a'
       c.beginPath()
       c.moveTo(i, -count)
@@ -378,10 +383,36 @@ export function render(canvas: HTMLCanvasElement, g: Geometry, index: number, ca
     } else line(ps.map(project), '#425d83', 2.7)
   }
   const labels: { p: Point; name: string; color: string; font: string; half: number }[] = []
-  function vector(p: Point, dx: number, dy: number, len: number, color: string, label: string, offset = 0) {
-    const dx2 = dx * cy,
-      dy2 = dx * sp * sy - dy * cp,
+  function vector(
+    p: Point,
+    dx: number,
+    dy: number,
+    len: number,
+    color: string,
+    label: string,
+    offset = 0,
+    dz = 0,
+  ) {
+    const dx2 = dx * cy - dz * sy,
+      dy2 = dx * sp * sy - dy * cp + dz * cy * sp,
       norm = Math.hypot(dx2, dy2)
+    if (g.spatial && norm < 0.08) {
+      const q = { x: p.x + offset, y: p.y }
+      disk(q, 6.5, '#ffffffed', color, 1.7)
+      if (view.dot(V(dx, dy, dz)) > 0) disk(q, 2.6, color)
+      else
+        for (const sign of [-1, 1])
+          line(
+            [
+              { x: q.x - 3, y: q.y + 3 * sign },
+              { x: q.x + 3, y: q.y - 3 * sign },
+            ],
+            color,
+            1.5,
+          )
+      text({ x: q.x + 12, y: q.y - 12 }, label, color, 'italic 700 14px Georgia,serif', true)
+      return
+    }
     if (!norm) return
     const u = dx2 / norm,
       v = dy2 / norm
@@ -410,7 +441,8 @@ export function render(canvas: HTMLCanvasElement, g: Geometry, index: number, ca
     labelPos.y = Math.max(13, Math.min(h - 12, labelPos.y))
     labelPos.x = Math.max(17, Math.min(w - 17, labelPos.x))
     const font = 'italic 700 ' + (single ? (narrow ? 16 : 20) : narrow ? 14 : 17) + 'px Georgia, serif'
-    if (single && g.phases.length === 1 && !g.apparatus) text(labelPos, label, color, font, true)
+    if (single && g.phases.length === 1 && !g.apparatus && !g.spatial)
+      text(labelPos, label, color, font, true)
     else {
       c.font = font
       const half = c.measureText(label).width / 2 + 2
@@ -455,8 +487,24 @@ export function render(canvas: HTMLCanvasElement, g: Geometry, index: number, ca
         spin: layers.spin !== false,
       })
     : undefined
+  const space = g.spatial
+    ? spatialPainter(phase.scene, g.spatial, frame, {
+        c,
+        px,
+        view,
+        project,
+        colors,
+        line,
+        disk,
+        poly,
+        gradient,
+        text,
+        ball,
+      })
+    : undefined
   grid()
   apparatus?.ground()
+  space?.ground()
   for (const field of g.scene.fields ?? []) {
     const electric = field.kind === 'electric'
     const length = electric ? Math.hypot(field.ex, field.ey) : Math.abs(field.bz)
@@ -531,68 +579,100 @@ export function render(canvas: HTMLCanvasElement, g: Geometry, index: number, ca
   const depthOrder = points.map((_, i) => i).sort((a, b) => points[a].dot(view) - points[b].dot(view))
   for (const i of depthOrder) {
     const pos = points[i]
-    if (apparatus) apparatus.body(i)
+    if (space) space.body(i)
+    else if (apparatus) apparatus.body(i)
     else if (g.circular || g.scene.domain === 'field' || g.scene.bodies[i].kind === 'free')
       ball(pos, sizes[i] * 0.68, colors[i % colors.length])
     else block(i, pos)
   }
-  for (const [i, b] of frame.bodies.entries()) {
-    const p = project(points[i])
-    const maxForce = Math.max(1e-30, ...b.forces.map((f) => Math.hypot(f.fx, f.fy)))
-    const arrow = Math.max(
-      32,
-      Math.min(125, unit * (single ? (g.phases.length > 1 || apparatus ? 0.23 : 0.32) : 0.18)),
+  if (space) {
+    space.springEnds()
+    const active = space.arrows.filter(
+      (a) => layers[a.category === 'impulse' || a.category === 'moment' ? 'force' : a.category],
     )
-    const vectors: Array<[number, number, number, string, string, Point?]> = []
-    const origins = apparatus && layers.force ? applicationPoints(g.scene, frame, i) : []
-    if (layers.force)
-      for (const [k, f] of b.forces.entries()) {
-        const origin = origins[k]
-        const size = Math.hypot(f.fx, f.fy)
-        if (size > (apparatus ? maxForce * 1e-12 : 0))
-          vectors.push([
-            f.fx / size,
-            f.fy / size,
-            arrow * (0.59 + (0.41 * size) / maxForce),
-            forceColor[f.label] || '#8647e1',
-            origin?.name ??
-              (({ G: 'mg', N: 'Fₙ', 结合力: 'F粘' } as Record<string, string>)[f.label] || f.label),
-            origin?.at ? project(origin.at) : undefined,
-          ])
-      }
-    const speed = Math.hypot(b.vx, b.vy),
-      acc = Math.hypot(b.ax, b.ay)
-    if (layers.velocity && speed > 1e-10)
-      vectors.push([b.vx, b.vy, arrow * (0.55 + (0.58 * speed) / g.vmax[i]), colors[0], 'v'])
-    if (layers.acceleration && acc > 1e-10)
-      vectors.push([b.ax, b.ay, arrow * (0.54 + (0.29 * acc) / g.amax[i]), '#9638d2', 'a'])
-    // Place neighbouring vectors in separate lanes, retaining the exact direction.
-    vectors.forEach(([x, y, len, color, name, origin], j) => {
-      const q = origin ?? p
-      const same = vectors.flatMap(([dx, dy, , , , start], k) =>
-        x * dx + y * dy > 0.98 * Math.hypot(x, y) * Math.hypot(dx, dy) &&
-        Math.hypot(q.x - (start ?? p).x, q.y - (start ?? p).y) < 10
+    const maxima = new Map<string, number>([
+      ['velocity', Math.max(...g.vmax)],
+      ['acceleration', Math.max(...g.amax)],
+    ])
+    const vectors = active.map((a) => {
+      const size = a.direction.length()
+      maxima.set(a.category, Math.max(maxima.get(a.category) ?? 0, size))
+      const d = a.direction.clone().normalize()
+      const projected = V(d.dot(right), -d.dot(up))
+      return { a, size, d, p: project(a.at), fraction: projected.length(), direction: projected.normalize() }
+    })
+    vectors.forEach(({ a, size, d, p, fraction, direction }, j) => {
+      const same = vectors.flatMap((b, k) =>
+        Math.hypot(p.x - b.p.x, p.y - b.p.y) < 10 &&
+        (direction.dot(b.direction) > 0.965 || (fraction < 0.08 && b.fraction < 0.08))
           ? [k]
           : [],
       )
-      let lane = same.indexOf(j) - (same.length - 1) / 2
-      if (!single && name === 'v' && same.length === 1) {
-        const d = V(x, y).normalize()
-        const peers = frame.bodies.flatMap((other, k) => {
-          const dir = V(other.vx, other.vy).normalize()
-          const delta = points[k].clone().sub(points[i])
-          return d.dot(dir) > 0.98 &&
-            delta.length() * px < arrow * 1.4 &&
-            Math.abs(delta.x * d.y - delta.y * d.x) * px < 12
-            ? [k]
-            : []
-        })
-        lane = peers.indexOf(i) - (peers.length - 1) / 2
-      }
-      vector(q, x, y, len, color, name, -lane * (narrow ? 12 : 17))
+      const lane = same.length ? same.indexOf(j) - (same.length - 1) / 2 : 0
+      const bound = Math.min(narrow ? 82 : 122, Math.max(narrow ? 58 : 85, unit * 0.22))
+      const length = bound * (0.48 + 0.52 * (size / maxima.get(a.category)!)) * (0.38 + 0.62 * fraction)
+      vector(p, d.x, d.y, length, a.color, a.label, lane * (narrow ? 13 : 16), d.z)
     })
-    if (vectors.length) disk(p, single ? 4.2 : 3, '#fff', '#1c3960', 1.8)
-  }
+    if (vectors.length) for (const p of points) disk(project(p), 3.1, '#fff', '#24416a', 1.6)
+    space.marks()
+  } else
+    for (const [i, b] of frame.bodies.entries()) {
+      const p = project(points[i])
+      const maxForce = Math.max(1e-30, ...b.forces.map((f) => Math.hypot(f.fx, f.fy)))
+      const arrow = Math.max(
+        32,
+        Math.min(125, unit * (single ? (g.phases.length > 1 || apparatus ? 0.23 : 0.32) : 0.18)),
+      )
+      const vectors: Array<[number, number, number, string, string, Point?]> = []
+      const origins = apparatus && layers.force ? applicationPoints(g.scene, frame, i) : []
+      if (layers.force)
+        for (const [k, f] of b.forces.entries()) {
+          const origin = origins[k]
+          const size = Math.hypot(f.fx, f.fy)
+          if (size > (apparatus ? maxForce * 1e-12 : 0))
+            vectors.push([
+              f.fx / size,
+              f.fy / size,
+              arrow * (0.59 + (0.41 * size) / maxForce),
+              forceColor[f.label] || '#8647e1',
+              origin?.name ??
+                (({ G: 'mg', N: 'Fₙ', 结合力: 'F粘' } as Record<string, string>)[f.label] || f.label),
+              origin?.at ? project(origin.at) : undefined,
+            ])
+        }
+      const speed = Math.hypot(b.vx, b.vy),
+        acc = Math.hypot(b.ax, b.ay)
+      if (layers.velocity && speed > 1e-10)
+        vectors.push([b.vx, b.vy, arrow * (0.55 + (0.58 * speed) / g.vmax[i]), colors[0], 'v'])
+      if (layers.acceleration && acc > 1e-10)
+        vectors.push([b.ax, b.ay, arrow * (0.54 + (0.29 * acc) / g.amax[i]), '#9638d2', 'a'])
+      // Place neighbouring vectors in separate lanes, retaining the exact direction.
+      vectors.forEach(([x, y, len, color, name, origin], j) => {
+        const q = origin ?? p
+        const same = vectors.flatMap(([dx, dy, , , , start], k) =>
+          x * dx + y * dy > 0.98 * Math.hypot(x, y) * Math.hypot(dx, dy) &&
+          Math.hypot(q.x - (start ?? p).x, q.y - (start ?? p).y) < 10
+            ? [k]
+            : [],
+        )
+        let lane = same.indexOf(j) - (same.length - 1) / 2
+        if (!single && name === 'v' && same.length === 1) {
+          const d = V(x, y).normalize()
+          const peers = frame.bodies.flatMap((other, k) => {
+            const dir = V(other.vx, other.vy).normalize()
+            const delta = points[k].clone().sub(points[i])
+            return d.dot(dir) > 0.98 &&
+              delta.length() * px < arrow * 1.4 &&
+              Math.abs(delta.x * d.y - delta.y * d.x) * px < 12
+              ? [k]
+              : []
+          })
+          lane = peers.indexOf(i) - (peers.length - 1) / 2
+        }
+        vector(q, x, y, len, color, name, -lane * (narrow ? 12 : 17))
+      })
+      if (vectors.length) disk(p, single ? 4.2 : 3, '#fff', '#1c3960', 1.8)
+    }
   apparatus?.highlights()
   for (const l of labels) text(l.p, l.name, l.color, l.font, true)
   if (layers.axes) {
@@ -612,18 +692,26 @@ export function render(canvas: HTMLCanvasElement, g: Geometry, index: number, ca
   canvas.dataset.frame = String(index)
   canvas.dataset.t = String(frame.t)
   canvas.dataset.phase = String(g.phaseOf[index])
-  canvas.dataset.links = String(apparatus?.rig.count ?? joins.length)
+  canvas.dataset.links = String(space?.springs.length ?? apparatus?.rig.count ?? joins.length)
   canvas.dataset.slack = String(
     apparatus
       ? new Set(apparatus.rig.parts.filter((p) => p.extra > 0).map((p) => p.id)).size
       : joins.filter((l) => ropeSlack(l, frame) > 0).length,
   )
+  if (space) {
+    canvas.dataset.contacts = String(space.contacts.length)
+    canvas.dataset.surfaces = String(g.spatial!.surfaces.length)
+    canvas.dataset.z = frame.bodies.map((b) => b.z).join(',')
+    canvas.dataset.rotation = frame.bodies.map((b) => b.quaternion?.join(',')).join(';')
+    canvas.dataset.impulses = String(space.arrows.filter((a) => a.category === 'impulse').length)
+    for (const key of ['wheels', 'tracks']) delete canvas.dataset[key]
+  } else for (const key of ['surfaces', 'z', 'impulses']) delete canvas.dataset[key]
   if (apparatus) {
     canvas.dataset.contacts = String(apparatus.contacts.length)
     canvas.dataset.wheels = String(apparatus.rig.wheels.filter((w) => w.moving).length)
     canvas.dataset.rotation = frame.bodies.map((b) => b.rotation ?? '').join(',')
     canvas.dataset.tracks = String(g.apparatus?.strips.length)
-  } else {
+  } else if (!space) {
     for (const key of ['contacts', 'wheels', 'rotation', 'tracks']) delete canvas.dataset[key]
   }
 }

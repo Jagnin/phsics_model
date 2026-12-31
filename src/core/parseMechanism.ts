@@ -367,7 +367,7 @@ export function asMechanism(question: string, input: string, q: Readings): Scene
     )
   if (strikeWords.test(text) && frictionalContact.test(text.replace(/无切向冲量|没有摩擦|不考虑摩擦/g, '')))
     throw new Error(
-      '请区分台面摩擦与碰撞摩擦。平面圆形刚体的单点粗糙冲击请在结构化输入中明确恢复系数和 strikes 的 friction。',
+      '请区分台面摩擦与碰撞摩擦。平面圆形刚体的粗糙冲击请在结构化输入中明确恢复系数和 strikes 的 friction。',
     )
   if (/(?:方向|转向|弯向|角速度|初速度|质量|半径)(?:尚未给出|不明|未知|待定|不确定)/.test(text))
     throw new Error('请补全未确定的已知条件，尤其是速度方向和轨道弯向。')

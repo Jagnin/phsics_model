@@ -1,4 +1,5 @@
 import { quantities } from './core/validate'
+import { vec, xyz, surfaceDistance } from './core/spatialGeometry'
 import type { Scene } from './core/types'
 
 export type Field = {
@@ -54,6 +55,37 @@ export function fields(scene: Scene, base: Scene) {
     const original = initial as Record<string, number>
     for (const [key, raw] of Object.entries(item)) {
       const q = quantities[key]
+      if (
+        scene.domain === 'spatial' &&
+        q &&
+        Array.isArray(raw) &&
+        raw.length === 3 &&
+        raw.every(Number.isFinite)
+      ) {
+        const [label, symbol, unit] = q
+        const pos = key === 'size' || key === 'principal'
+        const origin = (initial as Record<string, number[]>)[key]
+        raw.forEach((v: number, k: number) => {
+          const abs = Math.abs(origin[k])
+          const reach = Math.max(
+            abs * 2,
+            key === 'size' ? 2 : key === 'principal' ? 1 : key === 'angular' ? 30 : 10,
+          )
+          const step = abs > 0 && abs < 0.1 ? 10 ** Math.floor(Math.log10(abs) - 1) : pos ? 0.01 : 0.05
+          list.push({
+            label: tag + label + ' ' + 'xyz'[k],
+            symbol: symbol + 'xyz'[k],
+            unit,
+            path: prefix + key + '.' + k,
+            value: v,
+            min: pos ? Math.min(step, abs) : -reach,
+            max: reach,
+            step,
+            factor: 1,
+          })
+        })
+        continue
+      }
       if (typeof raw !== 'number' || !q || key === 'ratio') continue
       if (key === 'restitution' && 'stick' in item && item.stick) continue
       const linked = !!scene.links?.length,
@@ -63,6 +95,7 @@ export function fields(scene: Scene, base: Scene) {
       if (key === 'duration' && scene.ground && scene.domain !== 'mechanism') continue
       if (key === 'spin' && 'rolling' in item && item.rolling) continue
       let [label, symbol, unit] = q
+      if (scene.domain === 'spatial' && key === 'height') label = '圆柱高度'
       if (key === 'angle') label = rail ? '斜面倾角' : scene.domain === 'optics' ? '入射角' : '发射角'
       if (key === 'angle' && prefix.startsWith('events.')) label = '转轨角度'
       if (key === 'speed' && rail) label = '初速度'
@@ -82,6 +115,11 @@ export function fields(scene: Scene, base: Scene) {
         power / 100,
       ]
       if (key === 'angle' && !rail && scene.domain !== 'optics') min = -90
+      if (scene.domain === 'spatial' && key === 'gravity') min = 0
+      if (scene.domain === 'spatial' && key === 'radius') {
+        min = 0.001
+        step = Math.min(0.005, start / 10)
+      }
       if (key === 'velocity' && scene.domain === 'circular') min = 0.1
       if (key === 'speed' && rail) min = -10
       if (scene.domain === 'mechanism' && key === 'angle') {
@@ -166,6 +204,22 @@ export function fields(scene: Scene, base: Scene) {
     rule.actions.forEach((a, j) => read(a, base.events![i].actions[j], prefix + 'actions.' + j + '.', tag))
   })
   read(scene, base, '', '')
+  if (scene.domain === 'spatial') {
+    scene.pairs?.forEach((p, i) => read(p, base.pairs![i], 'pairs.' + i + '.', p.a + '–' + p.b + ' · '))
+    scene.surfaces?.forEach((s, i) => read(s, base.surfaces![i], 'surfaces.' + i + '.', s.id + ' · '))
+    scene.springs?.forEach((s, i) => read(s, base.springs![i], 'springs.' + i + '.', s.id + ' · '))
+    scene.actuations?.forEach((a, i) => read(a, base.actuations![i], 'actuations.' + i + '.', a.id + ' · '))
+    const priority = (f: Field) => {
+      const origin = Number(
+        f.path.split('.').reduce((o, key) => (o as Record<string, unknown>)[key], base as unknown),
+      )
+      if (f.path.endsWith('.mu')) return 0
+      if (/\.(linear|angular|push|moment|impulse|angularImpulse)\./.test(f.path) && origin) return 1
+      if (/\.(mass|time|restitution|k)$/.test(f.path)) return 2
+      return 3
+    }
+    list.sort((a, b) => priority(a) - priority(b))
+  }
   return list
 }
 export function patch(scene: Scene, field: Field, value: number) {
@@ -174,6 +228,24 @@ export function patch(scene: Scene, field: Field, value: number) {
   let node = next as unknown as Record<string, unknown>
   for (const key of keys.slice(0, -1)) node = node[key] as Record<string, unknown>
   node[keys.at(-1)!] = Number((value * field.factor).toPrecision(12))
+  if (scene.domain === 'spatial') {
+    if (keys[0] === 'pairs' && keys[2] === 'mu') {
+      const p = scene.pairs![+keys[1]],
+        updated = next.pairs![+keys[1]]
+      if (p.muStatic === p.mu) updated.muStatic = updated.mu
+    }
+    if (keys[0] === 'bodies' && keys[2] === 'radius') {
+      const b = scene.bodies[+keys[1]],
+        c = next.bodies[+keys[1]]
+      const pairs = scene.pairs?.filter((p) => p.a === b.id || p.b === b.id)
+      const surface = scene.surfaces?.find((s) => s.id === pairs?.[0]?.b)
+      if (b.solid === 'sphere' && !b.probes && surface && pairs?.length === 1) {
+        const p = vec(b.center),
+          d = surfaceDistance(surface, p, vec())
+        if (Math.abs(d.gap - b.radius!) < 1e-9) c.center = xyz(p.addScaledVector(d.n, c.radius! - b.radius!))
+      }
+    }
+  }
   if (scene.domain === 'mechanism' && keys[0] === 'bodies') {
     const b = next.bodies[+keys[1]],
       old = scene.bodies[+keys[1]]

@@ -235,10 +235,25 @@ test('进阶 A18 · 两圆盘初始接触，摩擦改变双方自转，读取零
     loss: 1,
   })
 })
-test('进阶 A19 · 拒绝相互耦合的多点粗糙冲击', () => {
+test('进阶 A19 · 三盘同时冲击，粗糙接触与相邻光滑接触共同传递冲量', () => {
   const s = example(6)
   s.strikes![0].friction = 0.2
-  assert.throws(() => solve(s), /同时多点粗糙/)
+  expect(end(s), { impacts: 1, Jn1: 3.6, Jn2: 3.6, Jt1: 0, vx: -1.6, vx2: 0, vx3: 1.6, loss: 1.44 })
+  // 左盘另有 2 rad/s 的自转。第一处切速为 −1 m/s，等效逆质量 6 kg⁻¹。
+  s.bodies[0].spin = 2
+  expect(end(s), {
+    Jn1: 3.6,
+    Jn2: 3.6,
+    Jt1: 1 / 6,
+    Jt2: 0,
+    vy: -1 / 6,
+    vy2: 1 / 6,
+    vy3: 0,
+    omega: 4 / 3,
+    omega2: -2 / 3,
+    omega3: 0,
+    loss: 1.44 + 1 / 12,
+  })
 })
 test('进阶 A20 · 从碰后自转反求摩擦因数，拒绝平台区间', () => {
   const s = example(10)

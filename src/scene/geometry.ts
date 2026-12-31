@@ -4,6 +4,7 @@ import type { Scene, Solution, Frame, Link } from '../core/types'
 import { stageRanges } from './timeline'
 import { V, plus, axis, normal, rot } from './basis'
 import { mechanismGeometry } from './mechanism'
+import { spatialGeometry } from './spatial'
 export { V, plus, axis, normal, rot } from './basis'
 export interface Rail {
   left: Vector3
@@ -130,9 +131,10 @@ export function geometry(scene: Scene, solution: Solution) {
         end: stage.end,
       }))
     : [{ scene, slack: [] as string[], first: 0, last: frames.length - 1, start: 0, end: frames.at(-1)!.t }]
-  const tracks = starts.map((_, i) => frames.map((f) => V(f.bodies[i].x, f.bodies[i].y)))
-  const min = V(Infinity, Infinity, 0),
-    max = V(-Infinity, -Infinity, 0)
+  const spatial = scene.domain === 'spatial' ? spatialGeometry(scene, solution) : undefined
+  const tracks = starts.map((_, i) => frames.map((f) => V(f.bodies[i].x, f.bodies[i].y, f.bodies[i].z)))
+  const min = V(Infinity, Infinity, spatial ? Infinity : 0),
+    max = V(-Infinity, -Infinity, spatial ? -Infinity : 0)
   const include = (p: Vector3) => {
     min.min(p)
     max.max(p)
@@ -140,6 +142,7 @@ export function geometry(scene: Scene, solution: Solution) {
   tracks.forEach((track) => track.forEach(include))
   const apparatus = scene.domain === 'mechanism' ? mechanismGeometry(scene, solution) : undefined
   apparatus?.bounds.forEach(include)
+  spatial?.bounds.forEach(include)
   const circular = scene.domain === 'circular',
     collision = scene.domain === 'collision'
   if (circular) include(V())
@@ -151,6 +154,7 @@ export function geometry(scene: Scene, solution: Solution) {
   const span = max.distanceTo(min) || 1
   const complex = ranges.length > 1
   const sizes = scene.bodies.map((b, i) => {
+    if (spatial) return spatial.sizes[i]
     if (apparatus) return 2 * apparatus.radii[i]
     if (circular) return span * 0.048
     if (collision) return span * 0.085
@@ -172,16 +176,16 @@ export function geometry(scene: Scene, solution: Solution) {
   )
   const locate = (f: Frame, i: number) => {
     const b = f.bodies[i],
-      p = V(b.x, b.y).add(offsets[i])
+      p = V(b.x, b.y, b.z).add(offsets[i])
     if (collision) p.x += (i === 0 ? -1 : 1) * sizes[i] * 0.55
     return p
   }
-  const paths = tracks.map((_, i) => frames.map((f) => locate(f, i)))
+  const paths = spatial ? tracks : tracks.map((_, i) => frames.map((f) => locate(f, i)))
   const displayPaths = paths.map((path, i) =>
     contactOffsets[i].lengthSq() ? path.map((p) => p.clone().add(contactOffsets[i])) : path,
   )
   const rails: Rail[] = []
-  const bounds = displayPaths.flat()
+  const bounds = spatial ? [...spatial.bounds] : displayPaths.flat()
   if (apparatus) apparatus.bounds.forEach((p) => bounds.push(p))
   const margin = span * (tracks.length === 1 ? (complex ? 0.093 : 0.205) : 0.11)
   const phaseOf = frames.map((f) => f.phase ?? 0)
@@ -334,13 +338,14 @@ export function geometry(scene: Scene, solution: Solution) {
   const floor = scene.ground ? 0 : lower.y - (rails.length ? 0.021 : 0.135) * span
   const center = lower.clone().lerp(upper, 0.5)
   const vmax = starts.map((_, i) =>
-    Math.max(1e-12, ...frames.map((f) => Math.hypot(f.bodies[i].vx, f.bodies[i].vy))),
+    Math.max(1e-12, ...frames.map((f) => Math.hypot(f.bodies[i].vx, f.bodies[i].vy, f.bodies[i].vz ?? 0))),
   )
   const amax = starts.map((_, i) =>
-    Math.max(1e-12, ...frames.map((f) => Math.hypot(f.bodies[i].ax, f.bodies[i].ay))),
+    Math.max(1e-12, ...frames.map((f) => Math.hypot(f.bodies[i].ax, f.bodies[i].ay, f.bodies[i].az ?? 0))),
   )
   return {
     apparatus,
+    spatial,
     scene,
     frames,
     paths,

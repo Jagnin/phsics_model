@@ -244,3 +244,34 @@
     height: 11px;
   }
 }
+
+.spatial-contact {
+  position: absolute;
+  top: 24px;
+  left: 130px;
+  color: #087e73;
+  font-size: 12px;
+  line-height: 20px;
+  border-left: 1px solid #b6cbe1;
+  padding-left: 12px;
+  pointer-events: none;
+  max-width: calc(100% - 360px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+.spatial-contact.impact {
+  color: #c65c08;
+}
+@media (max-width: 700px) {
+  .spatial-contact {
+    top: auto;
+    bottom: 56px;
+    left: auto;
+    right: 14px;
+    text-shadow: 0 0 4px white;
+    border: 0;
+    max-width: calc(100% - 95px);
+  }
+}

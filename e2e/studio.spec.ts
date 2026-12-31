@@ -139,7 +139,7 @@ test('所有离线示例都能从模型库载入，图形与公式有效', async
     await expect(p.locator('h1')).toHaveText(ex.title)
     await expect(p.locator('.results')).toBeVisible()
     await expect(p.locator('.katex-error')).toHaveCount(0)
-    if (['field', 'dynamics', 'collision', 'circular', 'mechanism'].includes(ex.domain)) {
+    if (['field', 'dynamics', 'collision', 'circular', 'mechanism', 'spatial'].includes(ex.domain)) {
       await expect(canvas(p)).toBeVisible()
       const { frames } = solve(ex)
       const end = frames.at(-1)!.t

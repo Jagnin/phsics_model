@@ -25,7 +25,10 @@ const precision = '参数间隔太小，或输入精度被截断。请检查区�
 /** A branch is determined by physical events and active constraints, not
  * timestamps or measured values, which must be free to vary with x. */
 function branch(s: Scene, r: Solution, pathKey: string) {
-  const path = r.stages?.map((stage) => [
+  const path = r.stages?.map((stage, i) => [
+    s.domain === 'spatial'
+      ? r.frames.find((f) => f.phase === i)?.spatialContacts?.map((c) => [c.pair, c.mode])
+      : undefined,
     stage.kind,
     stage.ruleIds,
     stage.kind === 'rule' && s.domain !== 'mechanism' ? '' : stage.label.split(' · ')[0],
@@ -76,7 +79,10 @@ export function fit(req: FitRequest): { scene: Scene; value: number; measured: n
   const { path, metric, target, min, max } = req
   const scene = validate(req.scene)
   guard(
-    scene.domain === 'dynamics' || scene.domain === 'collision' || scene.domain === 'mechanism',
+    scene.domain === 'dynamics' ||
+      scene.domain === 'collision' ||
+      scene.domain === 'mechanism' ||
+      scene.domain === 'spatial',
     '当前参数反求支持轨道、抛体、刚体与碰撞力学。',
   )
   guard(

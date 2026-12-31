@@ -15,6 +15,7 @@ import './events.css'
 import { prioritized } from './core/targets'
 import { Graph } from './charts'
 import { seriesName } from './scene/timeline'
+import { contactIndex } from './scene/spatial'
 import { fmt, nearest } from './core/solve'
 import { quantities, schemas } from './core/validate'
 import type { Scene, Solution } from './core/types'
@@ -66,6 +67,11 @@ export default function Analysis({ scene, result, edit, index, seek }: Props) {
   const frame = frames[index],
     live = !!frame
   const phase = frame?.phase
+  const spatial = scene.domain === 'spatial'
+  const reading = (x: number, digits = 3) =>
+    spatial && x !== 0 && Math.abs(x) < 1e-12 ? '≈0' : fmt(x, digits)
+  const showSpin = spatial || (scene.domain === 'mechanism' && scene.bodies.some((p) => p.shape || p.inertia))
+  const tuple = (v: number[]) => '(' + v.map((x) => fmt(x, 5)).join(', ') + ')'
   const stage = phase === undefined ? undefined : result.stages?.[phase]
   const highlighted =
     stage && steps[active]?.time !== frame.t
@@ -90,7 +96,7 @@ export default function Analysis({ scene, result, edit, index, seek }: Props) {
             {m.label} <i>{m.symbol}</i>
           </span>
           <b>
-            {fmt(m.value, 5)} {m.unit}
+            {reading(m.value, 5)} {m.unit}
           </b>
         </div>
       ))}
@@ -131,9 +137,7 @@ export default function Analysis({ scene, result, edit, index, seek }: Props) {
                   {stage.before && <th>切换前 v</th>}
                   <th>当前 v</th>
                   <th>当前 a</th>
-                  {scene.domain === 'mechanism' && scene.bodies.some((b) => b.shape || b.inertia) && (
-                    <th>ω</th>
-                  )}
+                  {showSpin && <th>ω</th>}
                 </tr>
               </thead>
               <tbody>
@@ -142,11 +146,11 @@ export default function Analysis({ scene, result, edit, index, seek }: Props) {
                   return (
                     <tr key={b.id}>
                       <td>{b.id}</td>
-                      {stage.before && <td>{fmt(stage.before.values['v' + k])}</td>}
-                      <td>{fmt(frame.values['v' + k])}</td>
-                      <td>{fmt(frame.values['a' + k])}</td>
-                      {scene.domain === 'mechanism' && scene.bodies.some((p) => p.shape || p.inertia) && (
-                        <td>{b.shape || b.inertia ? fmt(frame.values['omega' + k]) : '—'}</td>
+                      {stage.before && <td>{reading(stage.before.values['v' + k])}</td>}
+                      <td>{reading(frame.values['v' + k])}</td>
+                      <td>{reading(frame.values['a' + k])}</td>
+                      {showSpin && (
+                        <td>{spatial || b.shape || b.inertia ? reading(frame.values['omega' + k]) : '—'}</td>
                       )}
                     </tr>
                   )
@@ -154,9 +158,41 @@ export default function Analysis({ scene, result, edit, index, seek }: Props) {
               </tbody>
             </table>
             <small>
-              v（m/s）与 a（m/s²）沿轨带符号，其余取质心运动大小
+              {spatial
+                ? 'v（m/s）、a（m/s²）与 ω（rad/s）均为大小。各轴分量见数据图表。'
+                : 'v（m/s）与 a（m/s²）沿轨带符号，其余取质心运动大小'}
               {scene.bodies.some((b) => b.shape || b.inertia) && '。ω（rad/s）逆时针为正'}
             </small>
+            {spatial && frame.spatialContacts?.length ? (
+              <div className="contact-live">
+                {frame.spatialContacts.map((c, i) => {
+                  const p = scene.pairs![c.pair],
+                    d = c.impulse ?? c.force,
+                    N = c.normal.reduce((s, n, k) => s + n * d[k], 0)
+                  const shear = Math.hypot(...d.map((x, k) => x - N * c.normal[k]))
+                  const sub = contactIndex(frame.spatialContacts!, c)
+                  return (
+                    <div key={i} title={'接触点 ' + tuple(c.point) + ' m'}>
+                      <b>
+                        {sub && (c.impulse ? 'J' : 'Fₙ') + sub + ' '}
+                        {p.a}–{p.b} ·{' '}
+                        {
+                          { roll: '滚动', stick: '静接触', slide: '滑动', smooth: '光滑', impact: '冲击' }[
+                            c.mode
+                          ]
+                        }
+                      </b>
+                      <span>
+                        法向 {fmt(N)} · 切向 {fmt(shear < 1e-10 ? 0 : shear)} {c.impulse ? 'N·s' : 'N'}
+                      </span>
+                    </div>
+                  )
+                })}
+                {frame.spatialContacts.some(
+                  (c) => c.impulse && scene.bodies.some((b) => b.id === scene.pairs![c.pair].b),
+                ) && <small>碰撞箭头指向每对中前一物体所受冲量的方向，后一物体所受冲量相反。</small>}
+              </div>
+            ) : null}
           </div>
         )}
         {tab === '分步解析' ? (
@@ -197,15 +233,18 @@ export default function Analysis({ scene, result, edit, index, seek }: Props) {
             <Conditions item={scene} />
             {stage && (
               <p className="explain">
-                {scene.domain === 'mechanism'
-                  ? '初始几何与当前阶段的连接。轨道角从水平向右起算，长度沿质心轨迹测量。'
-                  : '下列物体与连接按本阶段起点 ' + fmt(stage.start) + ' s 显示。'}
+                {spatial
+                  ? '世界坐标采用右手系，+y 向上。以下显示初态和本段载荷，四元数按 x、y、z、w 排列。'
+                  : scene.domain === 'mechanism'
+                    ? '初始几何与当前阶段的连接。轨道角从水平向右起算，长度沿质心轨迹测量。'
+                    : '下列物体与连接按本阶段起点 ' + fmt(stage.start) + ' s 显示。'}
               </p>
             )}
             {(stage?.scene ?? scene).bodies.map((b) => (
               <div key={b.id} className="object">
                 <h4>
                   {b.id} {b.motion && '· ' + { pin: '定轴', path: '轨道', plane: '平面' }[b.motion]}
+                  {b.solid && ' · ' + { sphere: '实心球', box: '长方体', cylinder: '圆柱' }[b.solid]}
                   {b.shape &&
                     ' · ' + { disk: '圆盘', ring: '薄环', rod: '均匀杆', sphere: '实心球' }[b.shape]}
                   {b.rolling && ' · 纯滚动'}
@@ -218,11 +257,72 @@ export default function Analysis({ scene, result, edit, index, seek }: Props) {
                         : ''}
                 </h4>
                 <Conditions item={b} />
+                {spatial && (
+                  <div className="conditions">
+                    {Object.entries(b).map(
+                      ([k, v]) =>
+                        Array.isArray(v) &&
+                        k !== 'probes' && (
+                          <div key={k}>
+                            <span>{k === 'quaternion' ? '初始姿态' : (quantities[k]?.[0] ?? k)}</span>
+                            <b>
+                              {tuple(v)} {quantities[k]?.[2]}
+                            </b>
+                          </div>
+                        ),
+                    )}
+                    {b.probes?.map((p, i) => (
+                      <div key={i}>
+                        <span>局部探针 {i + 1}</span>
+                        <b>
+                          {tuple(p.local)} · r={p.radius} m
+                        </b>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 {b.track?.map((t, i) => (
                   <p key={i} className="explain">
                     第 {i + 1} 段 · {fmt(t.length, 5)} m · 转向 {t.bend ?? 0}°
                   </p>
                 ))}
+              </div>
+            ))}
+            {scene.surfaces?.map((s) => (
+              <div className="object" key={s.id}>
+                <h4>
+                  {s.id} ·{' '}
+                  {
+                    {
+                      plane: '平面',
+                      sphere: '球面',
+                      cylinder: '圆柱面',
+                      paraboloid: '旋转抛物面',
+                      torus: '环面',
+                    }[s.kind]
+                  }
+                  {s.inside ? '内侧' : ''}
+                </h4>
+                <p className="explain">
+                  基准点 {tuple(s.origin)} m {s.axis && ' · 轴向 ' + tuple(s.axis)}
+                </p>
+                <Conditions item={s} />
+              </div>
+            ))}
+            {scene.pairs?.map((p, i) => (
+              <div key={'pair' + i} className="object">
+                <h4>
+                  接触 {i + 1} · {p.a} ↔ {p.b}
+                </h4>
+                <Conditions item={p} />
+              </div>
+            ))}
+            {scene.springs?.map((l) => (
+              <div key={l.id} className="object">
+                <h4>
+                  {l.id} · {l.a} ↔ {l.b ?? '固定点 ' + tuple(l.anchor!)}
+                </h4>
+                <Conditions item={l} />
               </div>
             ))}
             {scene.couplings?.map((l) => (
@@ -283,7 +383,9 @@ export default function Analysis({ scene, result, edit, index, seek }: Props) {
             ))}
             {live && (
               <p className="explain">
-                三维模型采用正交投影。物体尺寸、矢量长度为示意，方向取自当前帧。角度从水平向右逆时针计为正。轨道速度与位移沿正方向带符号。
+                {spatial
+                  ? '姿态和轨迹读取当前空间解。投影用不同颜色区分矢量，箭头长度仅供辨认。'
+                  : '三维模型采用正交投影。物体尺寸、矢量长度为示意，方向取自当前帧。角度从水平向右逆时针计为正。轨道速度与位移沿正方向带符号。'}
               </p>
             )}
           </>
@@ -317,17 +419,20 @@ export default function Analysis({ scene, result, edit, index, seek }: Props) {
                 ))}
                 {frame.bodies.map((b) => (
                   <div key={b.id}>
-                    <h4>{b.id} · 坐标与矢量分量 (x, y)</h4>
+                    <h4>
+                      {b.id} · 坐标与矢量分量 {spatial ? '(x, y, z)' : '(x, y)'}
+                    </h4>
                     {[
-                      ['位置', b.x, b.y, 'm'],
-                      ['速度', b.vx, b.vy, 'm/s'],
-                      ...(scene.domain === 'collision' ? [] : [['加速度', b.ax, b.ay, 'm/s²']]),
-                      ...b.forces.map((f) => [f.label, f.fx, f.fy, 'N']),
-                    ].map(([name, x, y, unit], i) => (
+                      ['位置', b.x, b.y, 'm', b.z],
+                      ['速度', b.vx, b.vy, 'm/s', b.vz],
+                      ...(scene.domain === 'collision' ? [] : [['加速度', b.ax, b.ay, 'm/s²', b.az]]),
+                      ...b.forces.map((f) => [f.label, f.fx, f.fy, 'N', f.fz]),
+                    ].map(([name, x, y, unit, z], i) => (
                       <div className="metric" key={i}>
                         <span>{name}</span>
                         <b>
-                          ({fmt(+x)}, {fmt(+y)}) {unit}
+                          ({fmt(Number(x))}, {fmt(Number(y))}
+                          {spatial ? ', ' + fmt(Number(z)) : ''}) {unit}
                         </b>
                       </div>
                     ))}

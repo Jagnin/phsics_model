@@ -23,6 +23,8 @@ import { MechanismEditor } from './MechanismEditor'
 import { TrackEditor } from './TrackEditor'
 import { ObservationEditor } from './ObservationEditor'
 import { BodyEditor } from './BodyEditor'
+import { SpatialEditor, spatialStart } from './SpatialEditor'
+import { slidingQuestion } from './core/parseSpatial'
 export type Status = Awaited<ReturnType<typeof aiStatus>>
 type Props = { status: Status; initial: Scene; json: boolean; load: (scene: Scene, source: string) => void }
 const compound =
@@ -126,6 +128,9 @@ export function ProblemInput({ initial, json, status, load }: Props) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [review, setReview] = useState('')
+  const [editingSpatial, setEditingSpatial] = useState(false)
+  const [raw, setRaw] = useState(false)
+  const spatial = mode === 3 && /"domain"\s*:\s*"spatial"/.test(model)
   const file = useRef<HTMLInputElement>(null)
   const visual = mode === 1 || mode === 2
   function build() {
@@ -145,6 +150,8 @@ export function ProblemInput({ initial, json, status, load }: Props) {
   const attachment = mode === 2 ? ink : image
   function pick(m: number) {
     setMode(m)
+    setRaw(false)
+    setEditingSpatial(false)
     setError('')
     setAccept(false)
     if (m !== 3) setReview('')
@@ -204,7 +211,12 @@ export function ProblemInput({ initial, json, status, load }: Props) {
     <div className="input-modal">
       <div className="switcher">
         {modes.map(([title, Icon], m) => (
-          <button key={m} disabled={busy} className={mode === m ? 'active' : ''} onClick={() => pick(m)}>
+          <button
+            key={m}
+            disabled={busy || editingSpatial}
+            className={mode === m ? 'active' : ''}
+            onClick={() => pick(m)}
+          >
             <Icon />
             {title}
           </button>
@@ -267,6 +279,10 @@ export function ProblemInput({ initial, json, status, load }: Props) {
                 : '已按本地规则提取条件，请核对方向、数值和所求量。'}
               确认后将由本机求解器计算。
             </p>
+          ) : spatial ? (
+            <p className="explain">
+              按物体、曲面与接触条件搭建实验。每次保存后可继续编辑，确认后在本机计算。
+            </p>
           ) : (
             <p className="explain">
               以当前模型为起点，编辑或粘贴完整
@@ -286,14 +302,38 @@ export function ProblemInput({ initial, json, status, load }: Props) {
           <MechanismEditor json={model} update={setModel} />
           <EventBuilder json={model} update={setModel} />
           <ObservationEditor json={model} update={setModel} />
-          <textarea
-            className="code"
-            aria-label="结构化模型 JSON"
-            rows={13}
-            spellCheck={false}
-            value={model}
-            onChange={(e) => setModel(e.target.value)}
-          />
+          {spatial && (
+            <>
+              <SpatialEditor
+                json={model}
+                update={(value) => {
+                  setModel(value)
+                  setError('')
+                }}
+                onEditing={setEditingSpatial}
+              />
+              <button
+                className="space-code"
+                aria-expanded={raw}
+                disabled={editingSpatial}
+                onClick={() => setRaw(!raw)}
+              >
+                <CodeXml size={15} />
+                {raw ? '收起' : '编辑'}空间模型 JSON
+              </button>
+            </>
+          )}
+          {(!spatial || raw) && (
+            <textarea
+              className="code"
+              aria-label="结构化模型 JSON"
+              rows={13}
+              spellCheck={false}
+              value={model}
+              readOnly={editingSpatial}
+              onChange={(e) => setModel(e.target.value)}
+            />
+          )}
           <details className="guide">
             <summary>模型字段与单位</summary>
             <p>
@@ -321,6 +361,11 @@ export function ProblemInput({ initial, json, status, load }: Props) {
               表示绕固定轴转动。track 可拼接直线、圆弧与缓和曲线。couplings 组合绳、传动或弹簧，strikes
               指定接触对与恢复系数。可在观察设置中选择所求量。
             </p>
+            <p>
+              空间力学使用 spatial。center、linear、angular 依次为质心坐标、速度和角速度，均按 X、Y、Z
+              给出。surfaces 描述静止曲面，pairs 指定接触双方，actuations 指定定时作用。局部球形探针 probes
+              和弹簧 springs 可通过 JSON 添加。
+            </p>
           </details>
         </div>
       ) : (
@@ -347,6 +392,9 @@ export function ProblemInput({ initial, json, status, load }: Props) {
                   }
                 >
                   动滑轮例题
+                </button>
+                <button className="link" onClick={() => changeText(slidingQuestion)}>
+                  滑滚例题
                 </button>
               </div>
             )}
@@ -388,7 +436,7 @@ export function ProblemInput({ initial, json, status, load }: Props) {
             )
           ) : (
             <p className="explain">
-              本地规则可提取部分曲轨、纯滚动、动滑轮、斜碰和多阶段题。请写明单位、方向与初始条件。复杂系统可从进阶力学示例开始编辑。
+              本地规则可提取部分曲轨、滑滚、动滑轮、斜碰和多阶段题。空间向量请按 (X, Y, Z) 标明分量和单位。
             </p>
           )}
         </>
@@ -400,6 +448,18 @@ export function ProblemInput({ initial, json, status, load }: Props) {
       )}
       <div className="submit">
         {mode === 0 && !online && (
+          <button
+            className="outline"
+            onClick={() => {
+              setModel(JSON.stringify(spatialStart(text.trim()), null, 2))
+              setReview('')
+              pick(3)
+            }}
+          >
+            手动搭建空间模型
+          </button>
+        )}
+        {mode === 0 && !online && (
           <button className="outline" onClick={build}>
             手动搭建力学模型
           </button>
@@ -409,7 +469,11 @@ export function ProblemInput({ initial, json, status, load }: Props) {
             改用文字输入 <ArrowRight size={16} />
           </button>
         ) : (
-          <button className="primary" disabled={busy || (online && !accept)} onClick={submit}>
+          <button
+            className="primary"
+            disabled={busy || editingSpatial || (online && !accept)}
+            onClick={submit}
+          >
             {busy ? (
               <LoaderCircle className="spin" />
             ) : mode === 3 ? (

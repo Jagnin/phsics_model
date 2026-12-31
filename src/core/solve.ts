@@ -1,8 +1,10 @@
 import { solveInverse } from './inverse'
 import { solveMechanism } from './mechanism'
+import { solveSpatial } from './spatial'
 import { staged } from './stageSchema'
 import { stageExamples } from './stageExamples'
 import { mechanismExamples } from './mechanismExamples'
+import { spatialExamples } from './spatialExamples'
 import { solveStages } from './stages'
 import { fieldExamples, solveField } from './field'
 import { prioritized } from './targets'
@@ -31,6 +33,7 @@ const reverse: Scene = {
 }
 export const examples: Scene[] = [
   intro,
+  ...spatialExamples,
   ...mechanismExamples,
   ...stageExamples,
   ...dynamicsExamples,
@@ -64,7 +67,9 @@ export function audit(scene: Scene, s: Solution) {
     s.metrics.every((m) => Number.isFinite(m.value)),
     '计算结果超出数值范围。',
   )
-  const dynamic = ['dynamics', 'collision', 'circular', 'field', 'mechanism'].includes(scene.domain)
+  const dynamic = ['dynamics', 'collision', 'circular', 'field', 'mechanism', 'spatial'].includes(
+    scene.domain,
+  )
   if (!dynamic) return
   const { frames } = s
   ensure(frames.length >= 2 && frames[0].t === 0, '缺少有效运动初始帧。')
@@ -88,7 +93,7 @@ export function audit(scene: Scene, s: Solution) {
       )
       previous!.bodies.forEach((b, j) => {
         const p = first!.bodies[j]
-        const drift = Math.hypot(b.x - p.x, b.y - p.y)
+        const drift = Math.hypot(b.x - p.x, b.y - p.y, (b.z ?? 0) - (p.z ?? 0))
         ensure(drift <= 1e-7 * Math.max(1, Math.hypot(b.x, b.y)), '事件发生时物体位置不连续。')
       })
     }
@@ -105,6 +110,17 @@ export function audit(scene: Scene, s: Solution) {
         '姿态、位置或运动矢量异常。',
       )
       if (!input.mass || scene.domain === 'collision') return
+      if (scene.domain === 'spatial') {
+        const f = b.forces.reduce((s, a) => s + a.fz!, 0)
+        const scale = b.forces.reduce((s, a) => s + Math.abs(a.fz!), 1)
+        ensure(
+          [b.z, b.vz, b.az, ...(b.angular ?? [])].every(Number.isFinite) &&
+            !!b.quaternion &&
+            Math.abs(Math.hypot(...b.quaternion) - 1) < 1e-8 &&
+            Math.abs(f - b.az! * input.mass) < 1e-7 * scale,
+          '空间姿态或 z 方向受力校验失败。',
+        )
+      }
       let x = 0,
         y = 0,
         scale = 0
@@ -122,17 +138,19 @@ export function solve(input: unknown): Solution {
   const scene = validate(input)
   const inverse = scene.displacement !== undefined || scene.finalSpeed !== undefined
   const result =
-    scene.domain === 'mechanism'
-      ? solveMechanism(scene)
-      : scene.domain === 'dynamics'
-        ? staged(scene)
-          ? solveStages(scene)
-          : inverse
-            ? solveInverse(scene)
-            : solveDynamics(scene)
-        : scene.domain === 'field'
-          ? solveField(scene)
-          : solveModule(scene)
+    scene.domain === 'spatial'
+      ? solveSpatial(scene)
+      : scene.domain === 'mechanism'
+        ? solveMechanism(scene)
+        : scene.domain === 'dynamics'
+          ? staged(scene)
+            ? solveStages(scene)
+            : inverse
+              ? solveInverse(scene)
+              : solveDynamics(scene)
+          : scene.domain === 'field'
+            ? solveField(scene)
+            : solveModule(scene)
   audit(scene, result)
   if (scene.targets?.length) prioritized(scene, result.metrics)
   return {

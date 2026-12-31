@@ -7,6 +7,7 @@ const solvers = { collision: impact, circular, lever, pulley, fluid, circuit, op
 export function solveModule(s: Scene): Solution {
   if (
     s.domain === 'dynamics' ||
+    s.domain === 'spatial' ||
     s.domain === 'field' ||
     s.domain === 'mechanism' ||
     !Object.hasOwn(solvers, s.domain)

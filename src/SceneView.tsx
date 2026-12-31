@@ -3,6 +3,7 @@ import {
   Box,
   Check,
   ChevronDown,
+  Focus,
   Maximize2,
   Minimize2,
   MousePointer2,
@@ -19,7 +20,8 @@ import { fmt, nearest } from './core/solve'
 import { ModuleDiagram } from './core/ModuleDiagram'
 import { geometry } from './scene/geometry'
 import { mechanismSummary } from './scene/mechanism'
-import { home, render, type Layers } from './scene/draw'
+import { initialYaw, spatialSummary } from './scene/spatial'
+import { home, render, type Layers, type Camera } from './scene/draw'
 import { Graph } from './charts'
 import { StageStrip } from './scene/StageStrip'
 import { progressFor, scrubTime, stageRanges, seriesName } from './scene/timeline'
@@ -49,6 +51,9 @@ export default function SceneView(props: Props) {
     end = frames.at(-1)?.t ?? 0
   const ranges = useMemo(() => stageRanges(result), [result])
   const staged = ranges.length > 1
+  const spatial = scene.domain === 'spatial'
+  const modes = { stick: '静接触', slide: '滑动', roll: '滚动', smooth: '光滑接触', impact: '碰撞' }
+  const contactModes = Array.from(new Set((frame?.spatialContacts ?? []).map((hit) => modes[hit.mode])))
   const progress = live ? progressFor(frames, index) : 0
   const [speed, setSpeed] = useState(1)
   const [expanded, setExpanded] = useState(false)
@@ -63,9 +68,16 @@ export default function SceneView(props: Props) {
   const [selected, setSelected] = useState<Metric>()
   const resetView = {
     ...home,
-    yaw: (scene.bodies[0]?.angle ?? 0) > 0 && scene.bodies[0]?.kind === 'rail' ? -0.38 : 0.38,
+    yaw: spatial
+      ? initialYaw(scene, frames[0])
+      : (scene.bodies[0]?.angle ?? 0) > 0 && scene.bodies[0]?.kind === 'rail'
+        ? -0.38
+        : 0.38,
+    pitch: spatial ? 0.46 : home.pitch,
   }
-  const [camera, setCamera] = useState(resetView)
+  const [camera, setCamera] = useState<Camera>(resetView)
+  const target = camera.follow === undefined ? undefined : scene.bodies[camera.follow]
+  const nextBody = (camera.follow ?? -1) + 1
   const [front, setFront] = useState(false)
   const canvas = useRef<HTMLCanvasElement>(null)
   const geom = useMemo(() => (live ? geometry(scene, result) : null), [scene, result, live])
@@ -74,15 +86,24 @@ export default function SceneView(props: Props) {
   const pointers = useRef(new Map<number, { x: number; y: number }>())
   const pace = end > 25 ? end / 10 : end < 0.45 ? end / 2 : 1
   const mobileLayers = Object.keys(layerNames) as (keyof Layers)[]
+  const hasForces = useMemo(
+    () =>
+      frames.some((f) => f.spatialContacts?.length || f.bodies.some((b) => b.forces.length)) ||
+      !!scene.actuations?.some((a) => a.impulse || a.angularImpulse || a.moment) ||
+      scene.bodies.some((b) => b.moment),
+    [frames, scene],
+  )
   const movingMetrics = metrics.filter((m) => frame && Object.hasOwn(frame.values, m.key))
   const summary =
     scene.domain === 'circular'
       ? ['vx', 'vy', 'a'].map((key) => metrics.find((m) => m.key === key)!)
       : scene.domain === 'field'
         ? metrics.filter((m) => ['x', 'y', 'v'].includes(m.key.split('.').at(-1)!)).slice(0, 3)
-        : scene.domain === 'mechanism'
-          ? mechanismSummary(scene, movingMetrics)
-          : (live ? movingMetrics : metrics).slice(0, 3)
+        : spatial
+          ? spatialSummary(scene, movingMetrics)
+          : scene.domain === 'mechanism'
+            ? mechanismSummary(scene, movingMetrics)
+            : (live ? movingMetrics : metrics).slice(0, 3)
   const pick = (i: number) => {
     setPlaying(false)
     seek(Math.max(0, Math.min(frames.length - 1, i)))
@@ -145,7 +166,7 @@ export default function SceneView(props: Props) {
         'scene panel' +
         (expanded ? ' expanded' : '') +
         (staged ? ' with-stages' : '') +
-        (scene.domain === 'mechanism' ? ' machinery' : '')
+        (spatial || scene.domain === 'mechanism' ? ' machinery' : '')
       }
       aria-label="物理场景"
     >
@@ -157,11 +178,29 @@ export default function SceneView(props: Props) {
         <div className="view-tools">
           {live && (
             <>
+              {spatial && (
+                <button
+                  title={
+                    nextBody < scene.bodies.length ? '跟随物体 ' + scene.bodies[nextBody].id : '返回全景'
+                  }
+                  aria-pressed={!!target}
+                  className={target ? 'on' : ''}
+                  onClick={() =>
+                    setCamera((v) => ({
+                      ...v,
+                      zoom: 1,
+                      follow: nextBody < scene.bodies.length ? nextBody : undefined,
+                    }))
+                  }
+                >
+                  <Focus size={17} />
+                </button>
+              )}
               <button
                 title={front ? '切换立体视图' : '切换正视图'}
                 className={front ? 'on' : ''}
                 onClick={() => {
-                  setCamera(front ? resetView : { yaw: 0, pitch: 0, zoom: 1 })
+                  setCamera({ ...(front ? resetView : { yaw: 0, pitch: 0, zoom: 1 }), follow: camera.follow })
                   setFront(!front)
                 }}
               >
@@ -210,7 +249,7 @@ export default function SceneView(props: Props) {
                   setCamera((v) => ({
                     ...v,
                     yaw: v.yaw - (x - p.x) * 0.009,
-                    pitch: Math.min(1.47, Math.max(0, v.pitch + (y - p.y) * 0.008)),
+                    pitch: Math.min(1.47, Math.max(spatial ? -1.47 : 0, v.pitch + (y - p.y) * 0.008)),
                   }))
                 }
                 pointers.current.set(e.pointerId, { x, y })
@@ -223,10 +262,11 @@ export default function SceneView(props: Props) {
               {mobileLayers.map((k) => {
                 if (
                   k === 'spin' &&
+                  !spatial &&
                   (scene.domain !== 'mechanism' || !scene.bodies.some((b) => b.shape || b.inertia))
                 )
                   return null
-                if (k === 'force' && !frames.some((f) => f.bodies.some((b) => b.forces.length))) return null
+                if (k === 'force' && !hasForces) return null
                 if (k === 'acceleration' && scene.domain === 'collision') return null
                 return (
                   <button
@@ -240,6 +280,11 @@ export default function SceneView(props: Props) {
                 )
               })}
             </div>
+            {spatial && (target || contactModes.length > 0) && (
+              <div className={'spatial-contact' + (contactModes.includes('碰撞') ? ' impact' : '')}>
+                {[target ? '跟随 ' + target.id : '', ...contactModes].filter(Boolean).join(' · ')}
+              </div>
+            )}
             <div className="world-hint">
               <MousePointer2 size={13} />
               拖动旋转 · 滚轮缩放

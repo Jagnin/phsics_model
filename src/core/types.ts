@@ -1,5 +1,6 @@
 /** Plain JSON, SI except angles in degrees and temperatures in °C. */
 export type Domain =
+  | 'spatial'
   | 'mechanism'
   | 'field'
   | 'dynamics'
@@ -11,7 +12,61 @@ export type Domain =
   | 'circuit'
   | 'optics'
   | 'thermal'
+export type XYZ = [number, number, number]
+export type Orientation = [number, number, number, number]
+export type Probe = { local: XYZ; radius: number }
+export interface Surface {
+  id: string
+  kind: 'plane' | 'sphere' | 'cylinder' | 'paraboloid' | 'torus'
+  origin: XYZ
+  axis?: XYZ
+  radius?: number
+  majorRadius?: number
+  inside?: boolean
+}
+export type Pair3 = { a: string; b: string; mu: number; muStatic?: number; restitution: number }
+export type Actuation = {
+  id: string
+  time: number
+  body: string
+  push?: XYZ
+  moment?: XYZ
+  impulse?: XYZ
+  angularImpulse?: XYZ
+  local?: XYZ
+}
+export type Spring3 = {
+  id: string
+  a: string
+  b?: string
+  localA?: XYZ
+  localB?: XYZ
+  anchor?: XYZ
+  k: number
+  rest: number
+}
+export interface SpatialContact {
+  pair: number
+  point: XYZ
+  normal: XYZ
+  mode: 'slide' | 'stick' | 'roll' | 'impact' | 'smooth'
+  force: XYZ
+  impulse?: XYZ
+  slip: number
+  slipRate?: number
+}
 export interface Body {
+  solid?: 'sphere' | 'box' | 'cylinder'
+  center?: XYZ
+  linear?: XYZ
+  angular?: XYZ
+  quaternion?: Orientation
+  size?: XYZ
+  height?: number
+  principal?: XYZ
+  push?: XYZ
+  moment?: XYZ
+  probes?: Probe[]
   motion?: 'path' | 'plane' | 'pin'
   track?: Segment[]
   support?: 'left' | 'right' | 'guide'
@@ -126,6 +181,10 @@ export type Strike = {
   separation?: number
 }
 export interface Scene {
+  surfaces?: Surface[]
+  pairs?: Pair3[]
+  actuations?: Actuation[]
+  springs?: Spring3[]
   couplings?: Coupling[]
   strikes?: Strike[]
   events?: Rule[]
@@ -156,11 +215,18 @@ export interface Scene {
   units?: Record<string, string>
 }
 export interface Force {
+  fz?: number
+  at?: XYZ
   label: string
   fx: number
   fy: number
 }
 export interface State {
+  z?: number
+  vz?: number
+  az?: number
+  angular?: XYZ
+  quaternion?: Orientation
   rotation?: number
   spin?: number
   tangent?: number
@@ -175,6 +241,7 @@ export interface State {
   forces: Force[]
 }
 export interface Frame {
+  spatialContacts?: SpatialContact[]
   phase?: number
   t: number
   bodies: State[]

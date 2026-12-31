@@ -1,0 +1,252 @@
+.space-builder {
+  font-size: 13px;
+  margin: 14px 0;
+  border: 1px solid #d5e2ef;
+  border-radius: 12px;
+  color: #294360;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.space-builder header,
+.space-builder header b,
+.space-entry,
+.space-builder footer,
+.space-builder .space-action > label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.space-builder header {
+  padding: 10px 14px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  background: #eff5fe;
+  border-radius: 12px 12px 0 0;
+  color: #215c9f;
+}
+.space-builder header button {
+  font-size: 12px;
+  min-height: 30px;
+}
+.space-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.2fr 1.4fr 1.25fr;
+  padding: 6px;
+  gap: 4px;
+  border-bottom: 1px solid #e1e9f3;
+}
+.space-tabs button {
+  padding: 10px 3px;
+  gap: 5px;
+  border-radius: 7px;
+}
+.space-tabs small {
+  color: #7086a2;
+}
+.space-tabs button[aria-pressed='true'] {
+  background: #eaf2ff;
+  color: #1b59bd;
+  opacity: 1;
+  font-weight: 650;
+}
+.space-builder .space-entry small {
+  display: block;
+  color: #58718d;
+  font-size: 12px;
+  margin-top: 4px;
+}
+.space-list,
+.space-builder form {
+  padding: 12px 16px;
+}
+.space-entry {
+  border-bottom: 1px solid #e2eaf3;
+  padding: 6px 0 10px;
+}
+.space-entry > div {
+  flex: 1;
+  min-width: 0;
+}
+.space-entry > svg {
+  color: #3981c8;
+}
+.space-entry button {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 6px;
+}
+.space-entry button:hover {
+  background: #f3f7fb;
+}
+.space-add {
+  min-height: 38px;
+  color: #1a59b6;
+  gap: 5px;
+  font-weight: 600;
+}
+.space-builder p {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: #536f8c;
+  line-height: 1.65;
+}
+.space-builder p.error {
+  background: #fff5ef;
+  color: #a8441f;
+  margin: 0 12px 12px;
+}
+.space-builder form {
+  display: grid;
+  gap: 11px;
+  background: #f8fafd;
+  border-radius: 0 0 12px 12px;
+}
+.space-builder form > * {
+  min-width: 0;
+}
+.space-builder label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  font-size: 12px;
+}
+.space-builder input:not([type='checkbox']),
+.space-builder select {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #cddae9;
+  border-radius: 6px;
+  background: white;
+  padding: 0 7px;
+  height: 37px;
+  font-size: 13px;
+  color: #1e3e60;
+}
+.space-builder input[type='checkbox'] {
+  accent-color: #195ed1;
+  width: 16px;
+  height: 16px;
+}
+.space-builder form textarea {
+  margin: 0;
+  font-size: 13px;
+  background: #fff;
+}
+.space-builder .space-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(125px, 100%), 1fr));
+  gap: 10px;
+}
+.space-builder .space-action > label {
+  cursor: pointer;
+  font-weight: 600;
+  min-height: 32px;
+}
+.space-vector {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.space-vector legend {
+  font-size: 12px;
+  margin-bottom: 5px;
+  padding: 0;
+}
+.space-vector label {
+  position: relative;
+}
+.space-vector span {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: #2d70bf;
+  font-weight: 650;
+}
+.space-builder .space-vector input[type='number'] {
+  padding-left: 27px;
+}
+.space-builder .space-vector label:nth-of-type(2) span {
+  color: #168359;
+}
+.space-builder .space-vector label:nth-of-type(3) span {
+  color: #ab572a;
+}
+.space-builder summary,
+.space-code {
+  font-size: 13px;
+  cursor: pointer;
+  color: #215c9f;
+}
+.space-builder details[open] > :not(summary) {
+  margin-top: 8px;
+}
+.space-builder footer {
+  justify-content: flex-end;
+  gap: 16px;
+}
+.space-builder footer .outline {
+  font-size: 13px;
+  height: 36px;
+}
+.space-builder button:disabled {
+  opacity: 0.55;
+}
+.space-code {
+  min-height: 38px;
+  gap: 6px;
+}
+@media (max-width: 560px) {
+  .input-modal .input-label .btns {
+    gap: 4px 8px;
+  }
+  .input-modal .input-label .btns button.link {
+    white-space: nowrap;
+    flex: 0 0 auto;
+  }
+  .input-modal .submit > .primary {
+    flex: 1 0 100%;
+  }
+  .space-builder header,
+  .space-list,
+  .space-builder form {
+    padding: 10px;
+  }
+  .space-tabs {
+    grid-template-columns: 0.9fr 0.9fr 1fr 1.35fr 1.35fr;
+    gap: 2px;
+    padding: 4px;
+  }
+  .space-tabs button {
+    flex-direction: column;
+    font-size: 12px;
+    gap: 4px;
+    line-height: 1.4;
+    padding: 7px 0;
+  }
+  .space-tabs small {
+    display: none;
+  }
+  .space-builder .space-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .space-builder .space-vector input[type='number'] {
+    padding-left: 20px;
+    padding-right: 2px;
+  }
+  .space-vector span {
+    left: 6px;
+  }
+  .space-vector {
+    gap: 5px;
+  }
+  .space-builder .space-entry button {
+    width: 32px;
+  }
+}

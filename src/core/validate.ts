@@ -1,9 +1,16 @@
 import type { Domain, Scene } from './types'
 import { validateRules } from './stageSchema.ts'
 import { validateMechanism } from './mechanismSchema.ts'
+import { validateSpatial } from './spatialSchema.ts'
 
 type Schema = { global: string; body: string; title: string; subject: string }
 export const schemas: Record<Domain, Schema> = {
+  spatial: {
+    title: '空间刚体与接触',
+    subject: '力学',
+    global: 'duration gravity surfaces pairs actuations springs',
+    body: 'solid mass center linear angular quaternion radius height size principal push moment probes',
+  },
   mechanism: {
     title: '曲轨与刚体系统',
     subject: '力学',
@@ -37,6 +44,19 @@ export const schemas: Record<Domain, Schema> = {
   thermal: { global: '', body: 'mass specificHeat temperature', title: '热平衡', subject: '热学' },
 }
 export const quantities: Record<string, [string, string, string]> = {
+  center: ['质心位置', 'r', 'm'],
+  linear: ['初速度', 'v₀', 'm/s'],
+  angular: ['初角速度', 'ω₀', 'rad/s'],
+  principal: ['主惯量', 'I', 'kg·m²'],
+  push: ['外力', 'F', 'N'],
+  moment: ['力矩', 'τ', 'N·m'],
+  rest: ['弹簧原长', 'ℓ₀', 'm'],
+  time: ['触发时刻', 't', 's'],
+  angularImpulse: ['角冲量', 'Jₗ', 'N·m·s'],
+  size: ['边长', 'd', 'm'],
+  origin: ['基准点', 'O', 'm'],
+  local: ['局部坐标', 'r', 'm'],
+  anchor: ['固定点', 'r', 'm'],
   friction: ['碰撞摩擦因数', 'μᵢ', '1'],
   spin: ['初角速度', 'ω₀', 'rad/s'],
   torque: ['力矩', 'τ', 'N·m'],
@@ -83,6 +103,7 @@ export const quantities: Record<string, [string, string, string]> = {
   area: ['面积', 'S', 'm²'],
   volume: ['体积', 'V', 'm³'],
   radius: ['半径', 'r', 'm'],
+  majorRadius: ['环面大圆半径', 'R', 'm'],
   centralMass: ['中心天体质量', 'M', 'kg'],
   resistance: ['电阻', 'R', 'Ω'],
   voltage: ['电源电压', 'U', 'V'],
@@ -103,6 +124,11 @@ function members(record: Record<string, unknown>, allowed: string, scope: string
   for (const [key, value] of Object.entries(record)) {
     if (!fields.includes(key)) throw new Error(scope + '不支持字段「' + key + '」。请核对物理模型。')
     if (Object.hasOwn(quantities, key)) {
+      if (
+        ['center', 'linear', 'angular', 'principal', 'push', 'moment', 'size'].includes(key) &&
+        Array.isArray(value)
+      )
+        continue
       if (typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > 1e45) {
         throw new Error(scope + '的' + quantities[key][0] + '须为有限数值，单位 ' + quantities[key][2])
       }
@@ -217,5 +243,6 @@ export function validate(input: unknown): Scene {
   }
   if (d === 'dynamics') validateRules(input as Scene)
   if (d === 'mechanism') validateMechanism(input as Scene)
+  if (d === 'spatial') validateSpatial(input as Scene)
   return input as Scene
 }

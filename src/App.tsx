@@ -233,6 +233,7 @@ export default function App() {
             {result &&
               (scene.domain === 'collision' ||
                 scene.domain === 'mechanism' ||
+                scene.domain === 'spatial' ||
                 (scene.domain === 'dynamics' &&
                   scene.finalSpeed === undefined &&
                   scene.displacement === undefined)) && (

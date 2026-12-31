@@ -101,6 +101,7 @@ test('全库逐帧定位、三维坐标和边界时刻与求解器相符', () =>
         const offset = scene.domain === 'collision' ? (j === 0 ? -1 : 1) * space.sizes[j] * 0.55 : 0
         assert.ok(Math.abs(p.x - offset - b.x) <= space.span * 1e-10)
         assert.ok(Math.abs(p.y - b.y) <= space.span * 1e-10)
+        if (scene.domain === 'spatial') assert.ok(Math.abs(p.z - b.z!) <= space.span * 1e-10)
       })
     }
   }

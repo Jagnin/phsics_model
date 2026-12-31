@@ -1,4 +1,4 @@
-import { collide } from './constraintKernel'
+import { planarRough } from './planarRough'
 import { Machine, dot, sumLength, touch, type Motion } from './machine'
 import { section } from './track'
 import { guard, tex, val } from './modBase'
@@ -32,28 +32,16 @@ function launch(w: Machine, z: Motion, i: number) {
 }
 function resolveImpact(w: Machine, z: Motion, external = false) {
   const rows = w.rows(z).filter((r) => r.bilateral || r.gap <= touch * 2)
-  const out = collide(w.m, z.v, rows)
+  const { out, tangents } = planarRough(w, z, rows)
   // For round, unconnected bodies the tangent is mass-orthogonal to
   // the centre-line normal. Friction may kill slip but never reverse it.
   rows.forEach((r, k) => {
     if (r.strike === undefined || out.lambda[k] <= 0) return
     const c = w.scene.strikes![r.strike]
     const normal = out.lambda[k]
-    let tangent = 0
-    if (c.friction) {
+    let tangent = tangents.get(k) ?? 0
+    if (c.friction && !tangents.has(k)) {
       const ids = [c.a, c.b].filter(Boolean) as string[]
-      guard(
-        !rows.some(
-          (o) =>
-            o !== r &&
-            o.strike !== undefined &&
-            ids.some((id) => {
-              const next = w.scene.strikes![o.strike!]
-              return id === next.a || id === next.b
-            }),
-        ),
-        '同时多点粗糙冲击无法用单点摩擦冲量求解。',
-      )
       const j = w.zero(),
         [nx, ny] = r.normal!
       ids.forEach((id, h) => {
@@ -108,7 +96,7 @@ function resolveImpact(w: Machine, z: Motion, external = false) {
   w.forceError = Math.max(w.forceError, out.residual)
   if (!external) w.loss += out.loss
   z.v = out.v
-  return { rows, ...out }
+  return { rows, ...out, tangents }
 }
 export function applyChanges(w: Machine, z: Motion, t: number, hits: Change[], done: Map<string, number>) {
   const labels: string[] = [],
@@ -119,7 +107,7 @@ export function applyChanges(w: Machine, z: Motion, t: number, hits: Change[], d
   const departures = new Set<number>()
   if (hits.some((h) => h.kind === 'collision')) {
     const incoming = z.v
-    const { rows, lambda, loss } = resolveImpact(w, z)
+    const { rows, lambda, loss, tangents } = resolveImpact(w, z)
     out.loss = loss
     out.impulse = 0
     const contacts: string[] = []
@@ -159,7 +147,7 @@ export function applyChanges(w: Machine, z: Motion, t: number, hits: Change[], d
           details.push(
             '切向冲量为 ' +
               n(w.impulses.get(r.strike)!.tangent) +
-              ' N·s，大小取消除相对滑动所需值和摩擦上限中的较小者。',
+              (tangents.has(i) ? ' N·s。' : ' N·s，大小取消除相对滑动所需值和摩擦上限中的较小者。'),
           )
       } else if (r.coupling !== undefined) {
         const id = w.scene.couplings![r.coupling].id
@@ -176,10 +164,16 @@ export function applyChanges(w: Machine, z: Motion, t: number, hits: Change[], d
     if (contacts.length)
       details.push('法向分离为正，接近为负。正冲量接触满足恢复系数条件，所有接触与传动约束同时求解。')
     else details.push('由各端冲量和绳长约束确定绳绷紧后的共同运动。')
+    if (tangents.size)
+      details.push(
+        '取法线逆时针转 90° 为切向正方向。联立各接触点的冲量，若碰后仍滑动，切向冲量与相对滑动方向相反。',
+      )
     details.push('本次动能损失 ' + n(loss) + ' J。')
-    out.equation = rows.some((r) => r.strike !== undefined && w.scene.strikes![r.strike].friction)
-      ? tex`|p_t|=\min(\mu p_n, m_{\rm eff}|u_t|)`
-      : tex`M(v^+-v^-)=J^T p,\quad \Delta K=-${val(loss)}\,\mathrm{J}`
+    out.equation = tangents.size
+      ? tex`M(v^+-v^-)=J_n^T p_n+J_t^T p_t,\quad |p_{t,i}|\le\mu_i p_{n,i}`
+      : rows.some((r) => r.strike !== undefined && w.scene.strikes![r.strike].friction)
+        ? tex`|p_t|=\min(\mu p_n, m_{\rm eff}|u_t|)`
+        : tex`M(v^+-v^-)=J^T p,\quad \Delta K=-${val(loss)}\,\mathrm{J}`
   }
   for (const h of hits) {
     if (h.kind === 'release') {
