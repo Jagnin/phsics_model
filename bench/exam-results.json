@@ -1,0 +1,1480 @@
+{
+  "node": "v24.19.0",
+  "cpu": "Intel(R) Core(TM) i7-14650HX",
+  "unit": "ms",
+  "snapshots": [
+    {
+      "commit": "d2006cb",
+      "input": "文字转写",
+      "overall": {
+        "full": 0,
+        "partial": 0,
+        "rejected": 13,
+        "review": 0,
+        "questions": 13,
+        "correct": 0,
+        "parts": 40
+      },
+      "results": [
+        {
+          "id": "js",
+          "status": "拒答",
+          "count": 0,
+          "parts": 3,
+          "marks": [
+            false,
+            false,
+            false
+          ],
+          "p50": 0.0224,
+          "p95": 0.0455
+        },
+        {
+          "id": "slope",
+          "status": "拒答",
+          "count": 0,
+          "parts": 3,
+          "marks": [
+            false,
+            false,
+            false
+          ],
+          "p50": 0.0191,
+          "p95": 0.0218
+        },
+        {
+          "id": "yt",
+          "status": "拒答",
+          "count": 0,
+          "parts": 2,
+          "marks": [
+            false,
+            false
+          ],
+          "p50": 0.0217,
+          "p95": 0.024
+        },
+        {
+          "id": "yc",
+          "status": "拒答",
+          "count": 0,
+          "parts": 3,
+          "marks": [
+            false,
+            false,
+            false
+          ],
+          "p50": 0.0255,
+          "p95": 0.0331
+        },
+        {
+          "id": "hd",
+          "status": "拒答",
+          "count": 0,
+          "parts": 4,
+          "marks": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "p50": 0.0268,
+          "p95": 0.0303
+        },
+        {
+          "id": "hrb",
+          "status": "拒答",
+          "count": 0,
+          "parts": 3,
+          "marks": [
+            false,
+            false,
+            false
+          ],
+          "p50": 0.0253,
+          "p95": 0.0261
+        },
+        {
+          "id": "aq",
+          "status": "拒答",
+          "count": 0,
+          "parts": 3,
+          "marks": [
+            false,
+            false,
+            false
+          ],
+          "p50": 0.0175,
+          "p95": 0.0192
+        },
+        {
+          "id": "xc",
+          "status": "拒答",
+          "count": 0,
+          "parts": 4,
+          "marks": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "p50": 0.0141,
+          "p95": 0.0174
+        },
+        {
+          "id": "sc",
+          "status": "拒答",
+          "count": 0,
+          "parts": 3,
+          "marks": [
+            false,
+            false,
+            false
+          ],
+          "p50": 0.0256,
+          "p95": 0.0284
+        },
+        {
+          "id": "hn",
+          "status": "拒答",
+          "count": 0,
+          "parts": 3,
+          "marks": [
+            false,
+            false,
+            false
+          ],
+          "p50": 0.0157,
+          "p95": 0.017
+        },
+        {
+          "id": "h1",
+          "status": "拒答",
+          "count": 0,
+          "parts": 3,
+          "marks": [
+            false,
+            false,
+            false
+          ],
+          "p50": 0.0148,
+          "p95": 0.0156
+        },
+        {
+          "id": "h2",
+          "status": "拒答",
+          "count": 0,
+          "parts": 3,
+          "marks": [
+            false,
+            false,
+            false
+          ],
+          "p50": 0.0177,
+          "p95": 0.0284
+        },
+        {
+          "id": "h3",
+          "status": "拒答",
+          "count": 0,
+          "parts": 3,
+          "marks": [
+            false,
+            false,
+            false
+          ],
+          "p50": 0.02,
+          "p95": 0.025
+        }
+      ]
+    },
+    {
+      "commit": "d2006cb",
+      "input": "简化编号",
+      "overall": {
+        "full": 0,
+        "partial": 0,
+        "rejected": 13,
+        "review": 0,
+        "questions": 13,
+        "correct": 0,
+        "parts": 40
+      },
+      "results": [
+        {
+          "id": "js",
+          "status": "拒答",
+          "count": 0,
+          "parts": 3,
+          "marks": [
+            false,
+            false,
+            false
+          ],
+          "p50": 0.0259,
+          "p95": 0.0462
+        },
+        {
+          "id": "slope",
+          "status": "拒答",
+          "count": 0,
+          "parts": 3,
+          "marks": [
+            false,
+            false,
+            false
+          ],
+          "p50": 0.0271,
+          "p95": 0.0352
+        },
+        {
+          "id": "yt",
+          "status": "拒答",
+          "count": 0,
+          "parts": 2,
+          "marks": [
+            false,
+            false
+          ],
+          "p50": 0.0234,
+          "p95": 0.0352
+        },
+        {
+          "id": "yc",
+          "status": "拒答",
+          "count": 0,
+          "parts": 3,
+          "marks": [
+            false,
+            false,
+            false
+          ],
+          "p50": 0.0304,
+          "p95": 0.0357
+        },
+        {
+          "id": "hd",
+          "status": "拒答",
+          "count": 0,
+          "parts": 4,
+          "marks": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "p50": 0.0261,
+          "p95": 0.0296
+        },
+        {
+          "id": "hrb",
+          "status": "拒答",
+          "count": 0,
+          "parts": 3,
+          "marks": [
+            false,
+            false,
+            false
+          ],
+          "p50": 0.0216,
+          "p95": 0.0235
+        },
+        {
+          "id": "aq",
+          "status": "拒答",
+          "count": 0,
+          "parts": 3,
+          "marks": [
+            false,
+            false,
+            false
+          ],
+          "p50": 0.0166,
+          "p95": 0.0182
+        },
+        {
+          "id": "xc",
+          "status": "拒答",
+          "count": 0,
+          "parts": 4,
+          "marks": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "p50": 0.0145,
+          "p95": 0.0179
+        },
+        {
+          "id": "sc",
+          "status": "拒答",
+          "count": 0,
+          "parts": 3,
+          "marks": [
+            false,
+            false,
+            false
+          ],
+          "p50": 0.0331,
+          "p95": 0.0362
+        },
+        {
+          "id": "hn",
+          "status": "拒答",
+          "count": 0,
+          "parts": 3,
+          "marks": [
+            false,
+            false,
+            false
+          ],
+          "p50": 0.0153,
+          "p95": 0.0172
+        },
+        {
+          "id": "h1",
+          "status": "拒答",
+          "count": 0,
+          "parts": 3,
+          "marks": [
+            false,
+            false,
+            false
+          ],
+          "p50": 0.0149,
+          "p95": 0.0183
+        },
+        {
+          "id": "h2",
+          "status": "拒答",
+          "count": 0,
+          "parts": 3,
+          "marks": [
+            false,
+            false,
+            false
+          ],
+          "p50": 0.016,
+          "p95": 0.0175
+        },
+        {
+          "id": "h3",
+          "status": "拒答",
+          "count": 0,
+          "parts": 3,
+          "marks": [
+            false,
+            false,
+            false
+          ],
+          "p50": 0.0202,
+          "p95": 0.0222
+        }
+      ]
+    },
+    {
+      "commit": "0b6f1f1",
+      "input": "文字转写",
+      "overall": {
+        "full": 6,
+        "partial": 0,
+        "rejected": 7,
+        "review": 0,
+        "questions": 13,
+        "correct": 18,
+        "parts": 40
+      },
+      "results": [
+        {
+          "id": "js",
+          "status": "完整",
+          "count": 3,
+          "parts": 3,
+          "marks": [
+            true,
+            true,
+            true
+          ],
+          "p50": 0.0427,
+          "p95": 0.0785
+        },
+        {
+          "id": "slope",
+          "status": "完整",
+          "count": 3,
+          "parts": 3,
+          "marks": [
+            true,
+            true,
+            true
+          ],
+          "p50": 0.0464,
+          "p95": 0.0627
+        },
+        {
+          "id": "yt",
+          "status": "完整",
+          "count": 2,
+          "parts": 2,
+          "marks": [
+            true,
+            true
+          ],
+          "p50": 0.0265,
+          "p95": 0.0374
+        },
+        {
+          "id": "yc",
+          "status": "完整",
+          "count": 3,
+          "parts": 3,
+          "marks": [
+            true,
+            true,
+            true
+          ],
+          "p50": 0.0486,
+          "p95": 0.0844
+        },
+        {
+          "id": "hd",
+          "status": "拒答",
+          "count": 0,
+          "parts": 4,
+          "marks": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "p50": 0.0207,
+          "p95": 0.0275
+        },
+        {
+          "id": "hrb",
+          "status": "拒答",
+          "count": 0,
+          "parts": 3,
+          "marks": [
+            false,
+            false,
+            false
+          ],
+          "p50": 0.0198,
+          "p95": 0.0258
+        },
+        {
+          "id": "aq",
+          "status": "拒答",
+          "count": 0,
+          "parts": 3,
+          "marks": [
+            false,
+            false,
+            false
+          ],
+          "p50": 0.0172,
+          "p95": 0.0233
+        },
+        {
+          "id": "xc",
+          "status": "完整",
+          "count": 4,
+          "parts": 4,
+          "marks": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "p50": 0.086,
+          "p95": 0.1641
+        },
+        {
+          "id": "sc",
+          "status": "完整",
+          "count": 3,
+          "parts": 3,
+          "marks": [
+            true,
+            true,
+            true
+          ],
+          "p50": 0.0766,
+          "p95": 0.1333
+        },
+        {
+          "id": "hn",
+          "status": "拒答",
+          "count": 0,
+          "parts": 3,
+          "marks": [
+            false,
+            false,
+            false
+          ],
+          "p50": 0.0144,
+          "p95": 0.0147
+        },
+        {
+          "id": "h1",
+          "status": "拒答",
+          "count": 0,
+          "parts": 3,
+          "marks": [
+            false,
+            false,
+            false
+          ],
+          "p50": 0.0113,
+          "p95": 0.0117
+        },
+        {
+          "id": "h2",
+          "status": "拒答",
+          "count": 0,
+          "parts": 3,
+          "marks": [
+            false,
+            false,
+            false
+          ],
+          "p50": 0.0108,
+          "p95": 0.0111
+        },
+        {
+          "id": "h3",
+          "status": "拒答",
+          "count": 0,
+          "parts": 3,
+          "marks": [
+            false,
+            false,
+            false
+          ],
+          "p50": 0.037,
+          "p95": 0.0561
+        }
+      ]
+    },
+    {
+      "commit": "4b0861a",
+      "input": "文字转写",
+      "overall": {
+        "full": 7,
+        "partial": 2,
+        "rejected": 4,
+        "review": 0,
+        "questions": 13,
+        "correct": 24,
+        "parts": 40
+      },
+      "results": [
+        {
+          "id": "js",
+          "status": "完整",
+          "count": 3,
+          "parts": 3,
+          "marks": [
+            true,
+            true,
+            true
+          ],
+          "p50": 0.0417,
+          "p95": 0.0681
+        },
+        {
+          "id": "slope",
+          "status": "完整",
+          "count": 3,
+          "parts": 3,
+          "marks": [
+            true,
+            true,
+            true
+          ],
+          "p50": 0.0461,
+          "p95": 0.0589
+        },
+        {
+          "id": "yt",
+          "status": "完整",
+          "count": 2,
+          "parts": 2,
+          "marks": [
+            true,
+            true
+          ],
+          "p50": 0.0282,
+          "p95": 0.0414
+        },
+        {
+          "id": "yc",
+          "status": "完整",
+          "count": 3,
+          "parts": 3,
+          "marks": [
+            true,
+            true,
+            true
+          ],
+          "p50": 0.0426,
+          "p95": 0.0672
+        },
+        {
+          "id": "hd",
+          "status": "拒答",
+          "count": 0,
+          "parts": 4,
+          "marks": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "p50": 0.0344,
+          "p95": 0.0436
+        },
+        {
+          "id": "hrb",
+          "status": "拒答",
+          "count": 0,
+          "parts": 3,
+          "marks": [
+            false,
+            false,
+            false
+          ],
+          "p50": 0.0279,
+          "p95": 0.0369
+        },
+        {
+          "id": "aq",
+          "status": "拒答",
+          "count": 0,
+          "parts": 3,
+          "marks": [
+            false,
+            false,
+            false
+          ],
+          "p50": 0.0193,
+          "p95": 0.0256
+        },
+        {
+          "id": "xc",
+          "status": "完整",
+          "count": 4,
+          "parts": 4,
+          "marks": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "p50": 0.08,
+          "p95": 0.1038
+        },
+        {
+          "id": "sc",
+          "status": "完整",
+          "count": 3,
+          "parts": 3,
+          "marks": [
+            true,
+            true,
+            true
+          ],
+          "p50": 0.0777,
+          "p95": 0.1082
+        },
+        {
+          "id": "hn",
+          "status": "拒答",
+          "count": 0,
+          "parts": 3,
+          "marks": [
+            false,
+            false,
+            false
+          ],
+          "p50": 0.0189,
+          "p95": 0.0297
+        },
+        {
+          "id": "h1",
+          "status": "部分",
+          "count": 1,
+          "parts": 3,
+          "marks": [
+            true,
+            false,
+            false
+          ],
+          "p50": 0.0254,
+          "p95": 0.0318
+        },
+        {
+          "id": "h2",
+          "status": "部分",
+          "count": 2,
+          "parts": 3,
+          "marks": [
+            true,
+            true,
+            false
+          ],
+          "p50": 0.0231,
+          "p95": 0.0274
+        },
+        {
+          "id": "h3",
+          "status": "完整",
+          "count": 3,
+          "parts": 3,
+          "marks": [
+            true,
+            true,
+            true
+          ],
+          "p50": 0.032,
+          "p95": 0.0467
+        }
+      ]
+    },
+    {
+      "commit": "4b0861a",
+      "input": "改述",
+      "overall": {
+        "full": 7,
+        "partial": 2,
+        "rejected": 4,
+        "review": 0,
+        "questions": 13,
+        "correct": 24,
+        "parts": 40
+      },
+      "results": [
+        {
+          "id": "js",
+          "status": "完整",
+          "count": 3,
+          "parts": 3,
+          "marks": [
+            true,
+            true,
+            true
+          ],
+          "p50": 0.0371,
+          "p95": 0.0946
+        },
+        {
+          "id": "slope",
+          "status": "完整",
+          "count": 3,
+          "parts": 3,
+          "marks": [
+            true,
+            true,
+            true
+          ],
+          "p50": 0.0401,
+          "p95": 0.0497
+        },
+        {
+          "id": "yt",
+          "status": "完整",
+          "count": 2,
+          "parts": 2,
+          "marks": [
+            true,
+            true
+          ],
+          "p50": 0.0228,
+          "p95": 0.0286
+        },
+        {
+          "id": "yc",
+          "status": "完整",
+          "count": 3,
+          "parts": 3,
+          "marks": [
+            true,
+            true,
+            true
+          ],
+          "p50": 0.0407,
+          "p95": 0.0727
+        },
+        {
+          "id": "hd",
+          "status": "拒答",
+          "count": 0,
+          "parts": 4,
+          "marks": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "p50": 0.0134,
+          "p95": 0.0173
+        },
+        {
+          "id": "hrb",
+          "status": "拒答",
+          "count": 0,
+          "parts": 3,
+          "marks": [
+            false,
+            false,
+            false
+          ],
+          "p50": 0.0117,
+          "p95": 0.0175
+        },
+        {
+          "id": "aq",
+          "status": "拒答",
+          "count": 0,
+          "parts": 3,
+          "marks": [
+            false,
+            false,
+            false
+          ],
+          "p50": 0.0135,
+          "p95": 0.0149
+        },
+        {
+          "id": "xc",
+          "status": "完整",
+          "count": 4,
+          "parts": 4,
+          "marks": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "p50": 0.0573,
+          "p95": 0.084
+        },
+        {
+          "id": "sc",
+          "status": "完整",
+          "count": 3,
+          "parts": 3,
+          "marks": [
+            true,
+            true,
+            true
+          ],
+          "p50": 0.0689,
+          "p95": 0.0838
+        },
+        {
+          "id": "hn",
+          "status": "拒答",
+          "count": 0,
+          "parts": 3,
+          "marks": [
+            false,
+            false,
+            false
+          ],
+          "p50": 0.0125,
+          "p95": 0.0146
+        },
+        {
+          "id": "h1",
+          "status": "部分",
+          "count": 1,
+          "parts": 3,
+          "marks": [
+            true,
+            false,
+            false
+          ],
+          "p50": 0.0206,
+          "p95": 0.0254
+        },
+        {
+          "id": "h2",
+          "status": "部分",
+          "count": 2,
+          "parts": 3,
+          "marks": [
+            true,
+            true,
+            false
+          ],
+          "p50": 0.0227,
+          "p95": 0.0306
+        },
+        {
+          "id": "h3",
+          "status": "完整",
+          "count": 3,
+          "parts": 3,
+          "marks": [
+            true,
+            true,
+            true
+          ],
+          "p50": 0.0226,
+          "p95": 0.0292
+        }
+      ]
+    }
+  ],
+  "spatial": 37,
+  "paired": [
+    {
+      "title": "V 形网槽内的双侧滚动",
+      "before": 226.2377,
+      "after": 152.3846
+    },
+    {
+      "title": "两球与台面耦合冲击",
+      "before": 128.3896,
+      "after": 112.7972
+    },
+    {
+      "title": "球铰与定长杆组成的圆锥摆",
+      "before": 94.2072,
+      "after": 98.0796
+    }
+  ],
+  "scenes": [
+    {
+      "title": "V 形网槽内的双侧滚动",
+      "domain": "spatial",
+      "p50": 146.3105,
+      "p95": 154.7976
+    },
+    {
+      "title": "两球与台面耦合冲击",
+      "domain": "spatial",
+      "p50": 111.2505,
+      "p95": 117.769
+    },
+    {
+      "title": "球铰与定长杆组成的圆锥摆",
+      "domain": "spatial",
+      "p50": 98.0765,
+      "p95": 103.3367
+    },
+    {
+      "title": "球撞铰杆，松绳在回弹中绷紧",
+      "domain": "spatial",
+      "p50": 56.1997,
+      "p95": 60.2384
+    },
+    {
+      "title": "斜向滑行到纯滚动",
+      "domain": "spatial",
+      "p50": 43.6319,
+      "p95": 49.9905
+    },
+    {
+      "title": "弹性绳能阻止两板相撞吗",
+      "domain": "spatial",
+      "p50": 43.1599,
+      "p95": 45.6892
+    },
+    {
+      "title": "跨平面导向的悬重与铰链",
+      "domain": "spatial",
+      "p50": 40.53,
+      "p95": 43.6071
+    },
+    {
+      "title": "加力打滑，撤力恢复滚动",
+      "domain": "spatial",
+      "p50": 37.8237,
+      "p95": 47.5722
+    },
+    {
+      "title": "抛物面上的滑滚转换",
+      "domain": "spatial",
+      "p50": 31.6179,
+      "p95": 33.8125
+    },
+    {
+      "title": "双滑板落入自由网槽",
+      "domain": "spatial",
+      "p50": 30.8112,
+      "p95": 36.1013
+    },
+    {
+      "title": "滚阻使球停下",
+      "domain": "spatial",
+      "p50": 29.0477,
+      "p95": 35.6804
+    },
+    {
+      "title": "牵引动滑轮、过弯与斜碰",
+      "domain": "mechanism",
+      "p50": 28.5448,
+      "p95": 32.2401
+    },
+    {
+      "title": "斜入圆柱槽的实心球",
+      "domain": "spatial",
+      "p50": 27.7862,
+      "p95": 30.2323
+    },
+    {
+      "title": "悬臂梁的弯曲",
+      "domain": "fem",
+      "p50": 21.4847,
+      "p95": 23.4443
+    },
+    {
+      "title": "侧放圆柱的双点滑滚转换",
+      "domain": "spatial",
+      "p50": 18.7635,
+      "p95": 19.8693
+    },
+    {
+      "title": "双面冲击带动铰接网槽",
+      "domain": "spatial",
+      "p50": 18.554,
+      "p95": 20.0443
+    },
+    {
+      "title": "不同厚度的两块碰撞板",
+      "domain": "spatial",
+      "p50": 18.3244,
+      "p95": 26.6772
+    },
+    {
+      "title": "粗糙落地后继续滑行",
+      "domain": "spatial",
+      "p50": 16.7565,
+      "p95": 18.1124
+    },
+    {
+      "title": "斜入射的赫兹阻尼碰撞",
+      "domain": "spatial",
+      "p50": 16.2141,
+      "p95": 17.1979
+    },
+    {
+      "title": "弹性绳先松弛再回弹",
+      "domain": "spatial",
+      "p50": 15.5,
+      "p95": 18.4709
+    },
+    {
+      "title": "碰撞粘连后共同制动",
+      "domain": "dynamics",
+      "p50": 15.2913,
+      "p95": 17.3833
+    },
+    {
+      "title": "弹簧拉力何时使球打滑",
+      "domain": "spatial",
+      "p50": 15.0172,
+      "p95": 21.9236
+    },
+    {
+      "title": "三辆小车接力碰撞",
+      "domain": "dynamics",
+      "p50": 14.9581,
+      "p95": 17.4318
+    },
+    {
+      "title": "两只垂直轮槽改变拉力方向",
+      "domain": "spatial",
+      "p50": 14.9276,
+      "p95": 16.268
+    },
+    {
+      "title": "高速转臂何时擦到台面",
+      "domain": "spatial",
+      "p50": 13.2908,
+      "p95": 14.4655
+    },
+    {
+      "title": "四棱锥撞击自由平台",
+      "domain": "spatial",
+      "p50": 12.6795,
+      "p95": 14.1852
+    },
+    {
+      "title": "球碗中的水平环绕",
+      "domain": "spatial",
+      "p50": 12.2951,
+      "p95": 15.756
+    },
+    {
+      "title": "环形管道中的恒高绕行",
+      "domain": "spatial",
+      "p50": 12.2804,
+      "p95": 13.0546
+    },
+    {
+      "title": "来球偏心撞击铰接横杆",
+      "domain": "spatial",
+      "p50": 11.9148,
+      "p95": 17.6094
+    },
+    {
+      "title": "定滑轮两侧的砝码",
+      "domain": "spatial",
+      "p50": 11.1019,
+      "p95": 11.9028
+    },
+    {
+      "title": "松绳落球与突然绷紧",
+      "domain": "spatial",
+      "p50": 10.9329,
+      "p95": 11.9859
+    },
+    {
+      "title": "方块四角同时撞击粗糙平面",
+      "domain": "spatial",
+      "p50": 10.8041,
+      "p95": 13.0346
+    },
+    {
+      "title": "松绳绷紧的瞬间",
+      "domain": "dynamics",
+      "p50": 10.7751,
+      "p95": 11.3817
+    },
+    {
+      "title": "弹性球的压缩与回弹",
+      "domain": "spatial",
+      "p50": 10.4109,
+      "p95": 11.2873
+    },
+    {
+      "title": "压缩树脂柱",
+      "domain": "fem",
+      "p50": 10.3185,
+      "p95": 11.0853
+    },
+    {
+      "title": "动滑轮与定滑轮串联",
+      "domain": "spatial",
+      "p50": 9.5857,
+      "p95": 11.101
+    },
+    {
+      "title": "绕过移动导向点的双段承重",
+      "domain": "spatial",
+      "p50": 9.4462,
+      "p95": 13.5093
+    },
+    {
+      "title": "偏心弹簧牵引空间刚体",
+      "domain": "spatial",
+      "p50": 9.1892,
+      "p95": 11.3661
+    },
+    {
+      "title": "推着走，还是一起走",
+      "domain": "dynamics",
+      "p50": 9.0867,
+      "p95": 9.3479
+    },
+    {
+      "title": "双球错位撞击自由长方体",
+      "domain": "spatial",
+      "p50": 8.1442,
+      "p95": 8.9705
+    },
+    {
+      "title": "偏心冲量与圆柱进动",
+      "domain": "spatial",
+      "p50": 7.4286,
+      "p95": 7.81
+    },
+    {
+      "title": "从斜面滑入粗糙跑道",
+      "domain": "dynamics",
+      "p50": 7.2564,
+      "p95": 7.6008
+    },
+    {
+      "title": "非对称刚体的自由翻转",
+      "domain": "spatial",
+      "p50": 7.2408,
+      "p95": 8.1954
+    },
+    {
+      "title": "同时撞向中间圆盘",
+      "domain": "mechanism",
+      "p50": 7.179,
+      "p95": 7.622
+    },
+    {
+      "title": "弹簧牵引与剪绳",
+      "domain": "dynamics",
+      "p50": 7.0802,
+      "p95": 7.4445
+    },
+    {
+      "title": "三球带自转同时斜向传递冲量",
+      "domain": "spatial",
+      "p50": 6.993,
+      "p95": 7.5359
+    },
+    {
+      "title": "先撤力，再施加冲量",
+      "domain": "dynamics",
+      "p50": 6.1366,
+      "p95": 6.6154
+    },
+    {
+      "title": "两侧张力不同的动滑轮",
+      "domain": "mechanism",
+      "p50": 6.0873,
+      "p95": 7.1254
+    },
+    {
+      "title": "光滑轨道上的双滑块",
+      "domain": "dynamics",
+      "p50": 6.0232,
+      "p95": 6.7272
+    },
+    {
+      "title": "斜抛球撞上折面网格",
+      "domain": "spatial",
+      "p50": 6.0177,
+      "p95": 9.1992
+    },
+    {
+      "title": "卷筒、弹簧和剪绳",
+      "domain": "mechanism",
+      "p50": 5.9869,
+      "p95": 7.5195
+    },
+    {
+      "title": "传送带上的包裹",
+      "domain": "dynamics",
+      "p50": 5.1748,
+      "p95": 6.4158
+    },
+    {
+      "title": "动滑轮与自由端重物",
+      "domain": "mechanism",
+      "p50": 5.1382,
+      "p95": 6.4964
+    },
+    {
+      "title": "驶出桌边的滑块",
+      "domain": "dynamics",
+      "p50": 4.7176,
+      "p95": 5.8819
+    },
+    {
+      "title": "弯道、直道与离台飞行",
+      "domain": "mechanism",
+      "p50": 4.5767,
+      "p95": 5.4503
+    },
+    {
+      "title": "卸载后钢棒还会伸长吗",
+      "domain": "fem",
+      "p50": 4.541,
+      "p95": 5.6655
+    },
+    {
+      "title": "缓和曲线上的滚动圆环",
+      "domain": "mechanism",
+      "p50": 4.5105,
+      "p95": 5.2518
+    },
+    {
+      "title": "两圆盘的偏心斜碰",
+      "domain": "mechanism",
+      "p50": 4.2707,
+      "p95": 4.711
+    },
+    {
+      "title": "小球撞击定轴杆端",
+      "domain": "mechanism",
+      "p50": 4.124,
+      "p95": 4.7693
+    },
+    {
+      "title": "实心球无滑动滚下斜坡",
+      "domain": "mechanism",
+      "p50": 3.9439,
+      "p95": 5.3043
+    },
+    {
+      "title": "弹簧牵引的斜面系统",
+      "domain": "dynamics",
+      "p50": 3.8003,
+      "p95": 4.9396
+    },
+    {
+      "title": "货箱与悬挂砝码",
+      "domain": "dynamics",
+      "p50": 3.4373,
+      "p95": 3.7354
+    },
+    {
+      "title": "滑过凸面何时脱离",
+      "domain": "mechanism",
+      "p50": 3.2828,
+      "p95": 4.0656
+    },
+    {
+      "title": "钢棒拉伸与横向收缩",
+      "domain": "fem",
+      "p50": 3.2657,
+      "p95": 4.9855
+    },
+    {
+      "title": "先拉后压的硬化钢棒",
+      "domain": "fem",
+      "p50": 3.2027,
+      "p95": 4.1312
+    },
+    {
+      "title": "运输车的牵引功率",
+      "domain": "dynamics",
+      "p50": 2.9354,
+      "p95": 5.0508
+    },
+    {
+      "title": "受约束的剪切试验",
+      "domain": "fem",
+      "p50": 2.785,
+      "p95": 3.6282
+    },
+    {
+      "title": "两种材料串联受拉",
+      "domain": "fem",
+      "p50": 2.6316,
+      "p95": 2.9025
+    },
+    {
+      "title": "粗糙挡板让圆盘自转",
+      "domain": "mechanism",
+      "p50": 2.6079,
+      "p95": 3.181
+    },
+    {
+      "title": "斜面上滑块的运动",
+      "domain": "dynamics",
+      "p50": 2.0186,
+      "p95": 2.6011
+    },
+    {
+      "title": "绕端点摆动的均匀杆",
+      "domain": "mechanism",
+      "p50": 1.9318,
+      "p95": 2.6008
+    },
+    {
+      "title": "冲上坡道后返回",
+      "domain": "dynamics",
+      "p50": 1.5726,
+      "p95": 1.8192
+    },
+    {
+      "title": "异号粒子的磁场偏转",
+      "domain": "field",
+      "p50": 1.3347,
+      "p95": 1.8931
+    },
+    {
+      "title": "三向压缩与屈服判据",
+      "domain": "fem",
+      "p50": 1.1355,
+      "p95": 1.6249
+    },
+    {
+      "title": "斜抛球的最高点",
+      "domain": "dynamics",
+      "p50": 1.0835,
+      "p95": 1.4222
+    },
+    {
+      "title": "小车的初速度是多少",
+      "domain": "dynamics",
+      "p50": 1.0484,
+      "p95": 1.2007
+    },
+    {
+      "title": "跃过水渠的小球",
+      "domain": "dynamics",
+      "p50": 0.4158,
+      "p95": 0.4887
+    },
+    {
+      "title": "带电微粒穿过竖直电场",
+      "domain": "field",
+      "p50": 0.3264,
+      "p95": 0.5931
+    },
+    {
+      "title": "行星探测器的圆轨道",
+      "domain": "circular",
+      "p50": 0.215,
+      "p95": 0.3121
+    },
+    {
+      "title": "旋转平台上的传感器",
+      "domain": "circular",
+      "p50": 0.2095,
+      "p95": 0.2986
+    },
+    {
+      "title": "气垫导轨上的正碰",
+      "domain": "collision",
+      "p50": 0.141,
+      "p95": 0.23
+    },
+    {
+      "title": "串并联电路的功率",
+      "domain": "circuit",
+      "p50": 0.043,
+      "p95": 0.0557
+    },
+    {
+      "title": "三只挂篮的平衡",
+      "domain": "lever",
+      "p50": 0.0156,
+      "p95": 0.0368
+    },
+    {
+      "title": "给铝块降温",
+      "domain": "thermal",
+      "p50": 0.0125,
+      "p95": 0.0185
+    },
+    {
+      "title": "叠放仪器对桌面的压强",
+      "domain": "fluid",
+      "p50": 0.0102,
+      "p95": 0.0183
+    },
+    {
+      "title": "从玻璃射向空气",
+      "domain": "optics",
+      "p50": 0.009,
+      "p95": 0.0133
+    },
+    {
+      "title": "测量浮标的吃水深度",
+      "domain": "fluid",
+      "p50": 0.0087,
+      "p95": 0.0129
+    },
+    {
+      "title": "码头吊装的效率",
+      "domain": "pulley",
+      "p50": 0.0082,
+      "p95": 0.0157
+    }
+  ]
+}

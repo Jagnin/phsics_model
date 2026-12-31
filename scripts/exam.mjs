@@ -9,60 +9,70 @@ import katex from 'katex'
 // A multi-output subquestion is correct only when all requested values and units are correct.
 // Symbolic forms are regression snapshots after a manual derivation check, not a CAS.
 const raw = String.raw
-const rubric = {
-  js: [{ impulse: [4, 'N·s'] }, { minLength: [13 / 3, 'm'] }, { totalSlipTime: [4, 's'] }],
-  slope: [
-    { impactSpeed: [2, 'm/s'] },
-    { stopTime: [0.25, 's'], heat: [6.5, 'J'] },
-    { maxHeight: [0.6, 'm'] },
-  ],
-  yt: [
-    { clearance: raw`\ell_{\min}=\frac{2m v_0^2}{(M+m)\mu g}` },
-    { returns: [0, ''], finalGap: raw`d_{\rm f}=\frac{11}{100}\frac{v_0^2}{\mu g}` },
-  ],
-  yc: [
-    { charge: [0.25, 'C'] },
-    { firstTime: [1, 's'], capacitorEnergy: [0.5, 'J'] },
-    { totalTime: [1.5 * (1 + Math.sqrt(0.2)), 's'] },
-  ],
-  hd: [null, null, null, null],
-  hrb: [null, null, null],
-  aq: [null, null, null],
-  xc: [
-    { omega0: raw`\omega_0=\frac{eB}{m}` },
-    { v: raw`v=\frac{eE}{\sqrt{k^2+(m\omega-eB)^2}}` },
-    { omegaPeak: raw`\omega_{\rm p}=\frac{eB}{m}`, vMax: raw`v_{\max}=\frac{eE}{k}` },
-    {
-      bandwidth: raw`|\omega_2-\omega_1|=\begin{cases}\frac{2k}{m},&eB\ge k\\\frac{eB+k}{m},&eB<k\end{cases}`,
-    },
-  ],
-  sc: [
-    { bottom: [7, 'm/s'] },
-    { horizontal: [3.6, 'm'], vertical: [2, 'm'] },
-    {
-      criticalMass: [23.5, 'kg'],
-      heatLaw: raw`Q(x)=\begin{cases}x&0<x<23.5\\\frac{24.5x}{1+x}&x\ge 23.5\end{cases}`,
-    },
-  ],
-  hn: [null, null, null],
-  h1: [{ entrySpeed: raw`v_{\rm in}=\sqrt{\frac{2qEd}{m}}` }, null, null],
-  h2: [
-    { chargeSign: [-1, ''], specificCharge: raw`\frac{|q|}{m}=\frac{\sqrt{3}v_0}{BR}` },
-    { voltage: raw`U_{ab}=\frac{BRv_0\sqrt{3}}{8}` },
-    null,
-  ],
-  h3: [
-    { speed: raw`v_A=\sqrt{v_0^2-2\left(1+k_1\right)gH}` },
-    { compression: raw`x_m=\frac{(1+k_2)Mg}{k}` },
-    { friction: raw`F_A(x)=\frac{m}{2x_m}\left[v_0^2-2\left(1+k_1\right)gH\right]-mg-kx,\quad 0\le x<x_m` },
-  ],
-}
+const unseen = process.argv.includes('--unseen')
+// These six subquestions are unimplemented at the second freeze. A future
+// response requires manual marking against the linked solutions.
+const rubric = unseen
+  ? { s1: [null, null, null], s2: [null, null, null] }
+  : {
+      js: [{ impulse: [4, 'N·s'] }, { minLength: [13 / 3, 'm'] }, { totalSlipTime: [4, 's'] }],
+      slope: [
+        { impactSpeed: [2, 'm/s'] },
+        { stopTime: [0.25, 's'], heat: [6.5, 'J'] },
+        { maxHeight: [0.6, 'm'] },
+      ],
+      yt: [
+        { clearance: raw`\ell_{\min}=\frac{2m v_0^2}{(M+m)\mu g}` },
+        { returns: [0, ''], finalGap: raw`d_{\rm f}=\frac{11}{100}\frac{v_0^2}{\mu g}` },
+      ],
+      yc: [
+        { charge: [0.25, 'C'] },
+        { firstTime: [1, 's'], capacitorEnergy: [0.5, 'J'] },
+        { totalTime: [1.5 * (1 + Math.sqrt(0.2)), 's'] },
+      ],
+      hd: [null, null, null, null],
+      hrb: [null, null, null],
+      aq: [null, null, null],
+      xc: [
+        { omega0: raw`\omega_0=\frac{eB}{m}` },
+        { v: raw`v=\frac{eE}{\sqrt{k^2+(m\omega-eB)^2}}` },
+        { omegaPeak: raw`\omega_{\rm p}=\frac{eB}{m}`, vMax: raw`v_{\max}=\frac{eE}{k}` },
+        {
+          bandwidth: raw`|\omega_2-\omega_1|=\begin{cases}\frac{2k}{m},&eB\ge k\\\frac{eB+k}{m},&eB<k\end{cases}`,
+        },
+      ],
+      sc: [
+        { bottom: [7, 'm/s'] },
+        { horizontal: [3.6, 'm'], vertical: [2, 'm'] },
+        {
+          criticalMass: [23.5, 'kg'],
+          heatLaw: raw`Q(x)=\begin{cases}x&0<x<23.5\\\frac{24.5x}{1+x}&x\ge 23.5\end{cases}`,
+        },
+      ],
+      hn: [null, null, null],
+      h1: [{ entrySpeed: raw`v_{\rm in}=\sqrt{\frac{2qEd}{m}}` }, null, null],
+      h2: [
+        { chargeSign: [-1, ''], specificCharge: raw`\frac{|q|}{m}=\frac{\sqrt{3}v_0}{BR}` },
+        { voltage: raw`U_{ab}=\frac{BRv_0\sqrt{3}}{8}` },
+        null,
+      ],
+      h3: [
+        { speed: raw`v_A=\sqrt{v_0^2-2\left(1+k_1\right)gH}` },
+        { compression: raw`x_m=\frac{(1+k_2)Mg}{k}` },
+        {
+          friction: raw`F_A(x)=\frac{m}{2x_m}\left[v_0^2-2\left(1+k_1\right)gH\right]-mg-kx,\quad 0\le x<x_m`,
+        },
+      ],
+    }
 const { EXAM_CORE = 'src/core', EXAM_INPUT, EXAM_DIAGNOSTIC } = process.env
 const get = (name) => import(pathToFileURL(resolve(EXAM_CORE, name + '.ts')))
 const parser = await get('parse')
 const { solve, examples } = await get('solve')
-const input = JSON.parse(readFileSync(EXAM_INPUT ?? 'bench/exam-inputs.json', 'utf8'))
-if (Object.keys(input).length !== Object.keys(rubric).length) throw Error('本次需要完整的 13 道样本。')
+const input = JSON.parse(
+  readFileSync(EXAM_INPUT ?? (unseen ? 'bench/exam-unseen.json' : 'bench/exam-inputs.json'), 'utf8'),
+)
+if (Object.keys(input).length !== Object.keys(rubric).length)
+  throw Error('请提供完整的 ' + Object.keys(rubric).length + ' 道样本。')
 const ids = Object.keys(rubric)
 function run(text) {
   let model
@@ -158,8 +168,9 @@ const info = {
   version: EXAM_CORE,
   input: EXAM_INPUT ? '本机自备文本' : '独立改述',
   diagnostic: !!EXAM_DIAGNOSTIC,
-  development: total(results.slice(0, 10)),
-  extra: total(results.slice(10)),
+  development: unseen ? undefined : total(results.slice(0, 10)),
+  extra: unseen ? undefined : total(results.slice(10)),
+  later: unseen ? total(results) : undefined,
   overall: total(results),
   results,
 }
@@ -207,7 +218,7 @@ else {
     })),
   )
   console.log(info.overall)
-  console.log('有未评分的分问，请结合 docs/exam.md 手工核对。留出组只有在冻结版运行时属于独立测试。')
+  console.log('未实现的分问按未答计零。新增解答需依 docs/exam.md 人工复核。只有首次冻结测试计作独立测试。')
   if (info.scenes) console.table(info.scenes.slice(0, 6))
   if (info.paired) {
     console.log(info.compared, '个空间场景的完整结果一致')
