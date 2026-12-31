@@ -49,6 +49,13 @@ function network(question: string, t: string): { scene: Scene; tree: Tree } {
   const U = !voltage.length ? undefined : Number(voltage[0][1]) * (/m|毫/.test(voltage[0][2]) ? 0.001 : 1)
   const code = given
     .replace(voltage[0]?.[0] ?? '', '')
+    .replace(
+      /(并联|串联)(?:后)?[,;。]?(?:再|然后|接着)(?:把|将)?(?:这|该|上述|前述)(?:个|一)?(?:组)?(并联|串联)(?:部分|组合|整体|电路)(?:再)?(?:与|和|同)/g,
+      (_, first: string, reference: string) => {
+        guard(first === reference, '回指的连接方式与上一组电阻不一致。')
+        return first + '再与'
+      },
+    )
     .replace(/再(?:把|将)(?:这|该|上述|前述)(?:一)?组(?:电阻|电路)?(?:再)?(?:与|和|同)/g, '再与')
     .replace(/R\d+[:=]/g, '')
   const re = new RegExp('(' + scalar + ')(kΩ|Ω|欧姆?|千欧姆?)|串联|并联', 'g')
@@ -155,7 +162,10 @@ function cyclotron(question: string, t: string): Scene {
     '请给出质量、电荷、磁感应强度和低速初速，核对单位并去掉未使用参数。',
   )
   const electron = /电子|负离子|负电荷|带负电/.test(t) && !t.includes('正电子')
-  guard(!(/质子|正离子|带正电|正电子/.test(t) && (electron || values.q < 0)), '电性与电荷正负不一致。')
+  guard(
+    !(/质子|正离子|带正电|正电子|原子核|氦核|氘核|氚核|α粒子/.test(t) && (electron || values.q < 0)),
+    '电性与电荷正负不一致。',
+  )
   const targets: string[] = []
   if (/半径/.test(query)) targets.push('R')
   if (/周期/.test(query)) targets.push('T')
@@ -181,7 +191,7 @@ export function electrical(question: string): Scene | null {
   if (/串联/.test(t) && /并联/.test(t) && /Ω|欧姆/.test(t)) return network(question, t).scene
   if (
     /匀强磁场/.test(t) &&
-    /粒子|质子|电子|离子/.test(t) &&
+    /粒子|质子|电子|离子|原子核|氦核|氘核|氚核|带电|电荷量/.test(t) &&
     /半径|周期/.test(t) &&
     /T/.test(t) &&
     !/多个|同时|[、和]B|分区|带电体/.test(t)

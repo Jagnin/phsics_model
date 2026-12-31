@@ -110,6 +110,9 @@ function circular(question: string, text: string, q: Readings): Scene {
   }
 }
 
+const horizontalLaunch =
+  /平抛|水平(?:方向|向右)?(?:以[\d.]+(?:m\/s|米每秒)(?:的?速度)?)?(?:抛|射|飞出|滑出|击出|打出|踢出|掷出|投出)|水平(?:初)?速度.{0,14}(?:飞出|抛出|射出|击出|打出|踢出|掷出|投出)|水平初速度/
+
 function ballistic(question: string, text: string, q: Readings, mass?: number, gravity?: number): Scene {
   const duration = q.take('time')
   const height = q.one('length')
@@ -128,10 +131,7 @@ function ballistic(question: string, text: string, q: Readings, mass?: number, g
   let angle = q.take('angle')
   let speed = q.take('speed')
   const drop = /自由落体|静止.{0,6}(释放|落下|下落|放开)|自由下落|自由落下|松手/.test(text)
-  const flat =
-    /平抛|水平(?:方向|向右)?(?:以[\d.]+(?:m\/s|米每秒)(?:的?速度)?)?(?:抛|射|飞出|滑出)|水平(?:初)?速度.{0,14}(?:飞出|抛出|射出)|水平初速度/.test(
-      text,
-    )
+  const flat = horizontalLaunch.test(text)
   const up = /竖直.{0,4}上|竖直上抛|竖直向上/.test(text)
   const down = /竖直.{0,4}下|竖直下抛|竖直向下/.test(text)
   if (/左|风速|反弹|弹起|碰地后|落地后|上升阶段|火箭|加速发射/.test(text)) {
@@ -173,7 +173,7 @@ function ballistic(question: string, text: string, q: Readings, mass?: number, g
   )
     unsupported('该时刻物体已落地，请缩短观察时长')
   const asked = motionRequests(text).join('、')
-  const horizontalRange = /水平距离|正下方.{0,10}(?:多远|距离)|水平.{0,6}多远/.test(asked)
+  const horizontalRange = /水平距离|水平位移|正下方.{0,10}(?:多远|距离)|水平.{0,6}多远/.test(asked)
   if (/多远/.test(asked) && !horizontalRange)
     unsupported('请明确是在求水平距离，还是抛出点与落点之间的直线距离')
   return {
@@ -190,6 +190,27 @@ function ballistic(question: string, text: string, q: Readings, mass?: number, g
     ground: duration === undefined,
     bodies: [{ id: 'A', kind: 'free', speed, angle, mass, y }],
   }
+}
+
+// A distance to a landmark equals the path length only if the timing starts
+// at that very landmark and the object has not reversed direction.
+function startsAtReference(text: string, target: string) {
+  if (
+    /回头|返回|折返|往回|后退|回到|反向|倒退|折回|掉头|调头|转身|向后|改变方向|另一个|另一处|第二个|前方|后方/.test(
+      text,
+    )
+  )
+    return false
+  const name = target.match(/(?:距离|离|距)([^,;。?、]{1,16}?)(?:还)?(?:有|为|是)?(?:多远|几米|多少米)/)?.[1]
+  if (!name || /终点|还剩|剩余|还需/.test(name)) return false
+  const origins = [
+    ...text.matchAll(
+      /(?:驶过|路过|经过|途经|越过|穿过|通过|跑过|跨过|骑过|滑过)([^,;。?\d]{1,22}?)(?:时|算起|开始计时)/g,
+    ),
+  ]
+  if (origins.length !== 1) return false
+  const place = origins[0][1]
+  return place === name || place.endsWith('的' + name) || place === '一个' + name || place === '一处' + name
 }
 
 function rail(question: string, text: string, q: Readings, mass?: number, gravity?: number): Scene {
@@ -266,7 +287,21 @@ function rail(question: string, text: string, q: Readings, mass?: number, gravit
   const pathLength =
     pathLengthWords.test(target) &&
     !/速度|速率|位移|能量|动量|动能|功|力|时间|多久|何时|几秒|高度/.test(target)
-  if (pathLength && /相距|相隔|距(?!离)|离.{1,10}多远|终点|还剩|剩余|还需|落后|相对/.test(target))
+  const referenced = /相距|相隔|距(?!离)|离.{1,20}(?:多远|多少米|几米)|终点|还剩|剩余|还需|落后|相对/.test(
+    target,
+  )
+  if (
+    pathLength &&
+    referenced &&
+    (sloping ||
+      force !== undefined ||
+      mu ||
+      speed === undefined ||
+      speed < 0 ||
+      !duration ||
+      speed + (acceleration ?? 0) * duration < 0 ||
+      !startsAtReference(text, target))
+  )
     unsupported('路程与距某点的距离含义不同，请给出参考位置与运动方向')
   const initial =
     duration === undefined &&
@@ -373,7 +408,10 @@ function motion(question: string, text: string, q: Readings): Scene {
     unsupported('请明确该环境的重力加速度')
   if (
     q.has('finalSpeed') ||
-    (q.has('length') && /位移/.test(text) && !/抛|自由落体|下落|落下|落地|飞出|水平滑出/.test(text))
+    (q.has('length') &&
+      /位移/.test(text) &&
+      !/抛|自由落体|下落|落下|落地|飞出/.test(text) &&
+      !horizontalLaunch.test(text))
   ) {
     if (!mass && /(?:求|计算|问).*(?:动量|动能|力|功|冲量)/.test(text)) unsupported('请补充质量')
     return inverseMotion(question, text, q, mass, gravity)
@@ -397,7 +435,7 @@ function motion(question: string, text: string, q: Readings): Scene {
   ) {
     unsupported('当前不处理阻力随速度变化的情形')
   }
-  if (/抛|自由落体|自由下落|竖直|松手|下落|落下|落地|飞出|水平滑出|水平射出/.test(text)) {
+  if (/抛|自由落体|自由下落|竖直|松手|下落|落下|落地|飞出/.test(text) || horizontalLaunch.test(text)) {
     return ballistic(question, text, q, mass, gravity)
   }
   return rail(question, text, q, mass, gravity)

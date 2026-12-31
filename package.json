@@ -10,6 +10,7 @@
     "build": "tsc --noEmit && vite build",
     "test:ui": "npm run build && playwright test",
     "exam:ui": "npm run build && node scripts/exam-ui.mjs",
+    "exam:short": "node --import tsx scripts/short.mjs",
     "exam": "node --import tsx scripts/exam.mjs",
     "verify": "npm run build && node scripts/report.mjs"
   },

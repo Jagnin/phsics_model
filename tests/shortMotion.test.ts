@@ -105,9 +105,72 @@ for (const text of [
   crash.replace('向左', ''),
   crash.replace('粘在一起', '不粘在一起'),
   crash.replace('共同速率', '相遇时刻'),
+  crash.replace('两车的共同速率', '丙车的速度'),
   crash.replace('共同速率', '共同速率和动能损失'),
   crash.replace('相撞后粘在一起', '完全弹性碰撞'),
   crash.replace('0.4kg', '0.4m'),
 ]) {
   test('不可靠条件拒算 ' + text, () => assert.throws(() => interpretOffline(text)))
 }
+
+const signpost =
+  '骑行者驶过路旁的界碑时速度为4m/s，此后沿直路以1.5m/s²的加速度匀加速前进。经过8s，骑行者离界碑有多远？'
+const airborne =
+  '球从离水平地面1.8m高的位置被水平击出，初速度为5m/s。忽略空气阻力，g=10m/s²。第一次落地时水平位移大小是多少？'
+const direct =
+  '托盘从离水平地面1.25m高的轨道末端以6m/s的速度水平飞出，忽略空气阻力，g=10m/s²。落地点到轨道末端正下方的水平距离是多少？'
+const sliding =
+  '一件2kg的货物正沿倾角为37°的斜面下滑，接触面的动摩擦因数0.25。只受重力和斜面的作用，g=10，sin37°=0.6，cos37°=0.8。货物的加速度大小是多少？'
+const unnamed =
+  '水平气垫导轨上，质量为0.3kg的滑块以2m/s向右运动，质量为0.2kg的滑块以1.5m/s向左迎面滑来。两滑块碰后粘在一起，忽略水平方向的外力。取向右为正方向，碰后的共同速度是多少？'
+test('不含求字的路程问句按运动量处理', () => {
+  answer(
+    '运动员以4m/s的速度经过起点，随后以0.8m/s²的加速度做匀加速直线运动。前5s跑了多远？',
+    'distance',
+    30,
+    'm',
+  )
+  answer('滑台初速度为3m/s，沿直轨以2m/s²匀加速。2s内一共滑行了多少米？', 'distance', 10, 'm')
+})
+test('计时起点与末问地标按名词绑定，直线且不折返才取路程', () => {
+  answer(signpost, 'distance', 80, 'm')
+  answer(
+    '实验车经过光电门时速度为3m/s，随后做加速度为0.5m/s²的匀减速直线运动。经过4s，此时距光电门多远？',
+    'distance',
+    8,
+    'm',
+  )
+})
+test('直接给定边缘速度时从离轨瞬间开始，球类击出动作按方向解析', () => {
+  for (const q of [airborne, airborne.replace('水平击出', '沿水平方向踢出'), direct]) {
+    const { scene, end } = answer(q, 'x', 3, 'm')
+    assert.equal(scene.ground, true)
+    assert.equal(scene.bodies[0].kind, 'free')
+    assert.equal(scene.bodies[0].angle, 0)
+    assert.ok(Math.abs(end.bodies[0].y) < 1e-8)
+  }
+})
+test('隐式斜面问句和接触力的不同表述', () => {
+  answer(sliding, 'initial.a', 4, 'm/s²')
+  answer('一个零件沿30°斜面下滑，仅受重力和支持力，g=10。其加速度多大？', 'initial.a', 5, 'm/s²')
+})
+test('无命名物体按分句提取，正方向约定不会改变物体本身运动方向', () => {
+  answer(unnamed, 'commonVelocity', 0.6, 'm/s')
+  const { end } = answer(unnamed.replace('向右为正', '向左为正'), 'commonVelocityLeft', -0.6, 'm/s')
+  assert.ok(end.bodies.every((b) => Math.abs(b.vx - 0.6) < 1e-8))
+})
+for (const q of [
+  signpost.replace('离界碑', '离路灯'),
+  signpost.replace('此后', '掉头后'),
+  signpost.replace('此后', '界碑距原点50m，此后'),
+  signpost.replace('此后', '返回原地后'),
+  signpost.replace('匀加速', '匀减速'),
+  airborne.replace('水平击出', '击出'),
+  airborne.replace('水平击出', '水平击出后又反弹'),
+  direct.replace('轨道末端', '轨道起点').replace('水平飞出', '运动到末端后水平飞出'),
+  sliding.replace('重力和斜面的作用', '重力'),
+  sliding.replace('重力和斜面的作用', '重力和支持力'),
+  unnamed.replace('忽略水平', '不能忽略水平'),
+  unnamed.replace('取向右为正方向', '取向右为正方向，同时向左为正'),
+])
+  test('拒绝错误的参照或约束 ' + q, () => assert.throws(() => interpretOffline(q)))

@@ -11,84 +11,115 @@ import katex from 'katex'
 const raw = String.raw
 const unseen = process.argv.includes('--unseen')
 // Historical holdouts are now regression cases. Results from the original freezes stay archived.
-const rubric = unseen
+const next = process.argv.includes('--next')
+if (next && unseen) throw Error('请按组运行。')
+const rubric = next
   ? {
-      s1: [
-        { voltage: raw`U_0=\frac{eB^2R^2}{2m}` },
-        { time: raw`t=\frac{2\pi m}{eB}` },
-        { area: raw`S=\frac{(19+4\sqrt{3})\pi+6\sqrt{3}}{12}R^2` },
+      a1: [
+        { speedRange: raw`0<v\le v_{\max},\quad v_{\max}=\frac{qBL}{2m}`, time: raw`t=\frac{2\pi m}{3qB}` },
+        { exitSpeed: raw`v_0=\frac{\sqrt{3}qBL}{3m}` },
+        { focusField: raw`B_1=\frac{2\sqrt{3}B}{3}` },
+        null,
       ],
-      s2: [
-        { E: raw`E=\frac{3mv_0^2}{2qd},\quad -\hat y` },
-        { B1: raw`B_1=\frac{3mv_0}{4qd},\quad \otimes`, B2: raw`B_2=\frac{3mv_0}{2qd},\quad \otimes` },
-        {
-          position: raw`(x_{n},y_{n})=\left(\frac{\left(12n+4\right)d}{3},0\right),\quad n=1,2,\ldots`,
-          time: raw`t_{n}=\frac{\left[(6n-2)\pi+4n\right]d}{3v_0},\quad n=1,2,\ldots`,
-        },
+      a2: [
+        { v1: raw`v_1=\sqrt{gx_0}` },
+        { v2: raw`v_2=\frac{\sqrt{5gx_0}}{2}` },
+        { v3: raw`v_3=\frac{\sqrt{5gx_0}}{3}` },
+        { Q: raw`Q=\frac{\sqrt{5gx_0}mgt_1}{2}=\frac{2\sqrt{30}\pi mgx_0}{3}` },
       ],
-    }
-  : {
-      js: [{ impulse: [4, 'N·s'] }, { minLength: [13 / 3, 'm'] }, { totalSlipTime: [4, 's'] }],
-      slope: [
-        { impactSpeed: [2, 'm/s'] },
-        { stopTime: [0.25, 's'], heat: [6.5, 'J'] },
-        { maxHeight: [0.6, 'm'] },
+      a3: [
+        { specific: raw`\frac em=2\frac E{dB^2}` },
+        { maxSpeed: raw`u_{\max}=2\sqrt{2}\frac EB` },
+        { roundTime: raw`t=\left(2\sqrt{3}-2\sqrt{2}+\frac{1}{3}\pi\right)\frac{dB}E` },
       ],
-      yt: [
-        { clearance: raw`\ell_{\min}=\frac{2m v_0^2}{(M+m)\mu g}` },
-        { returns: [0, ''], finalGap: raw`d_{\rm f}=\frac{11}{100}\frac{v_0^2}{\mu g}` },
-      ],
-      yc: [
-        { charge: [0.25, 'C'] },
-        { firstTime: [1, 's'], capacitorEnergy: [0.5, 'J'] },
-        { totalTime: [1.5 * (1 + Math.sqrt(0.2)), 's'] },
-      ],
-      hd: [null, null, null, null],
-      hrb: [null, null, null],
-      aq: [null, null, null],
-      xc: [
-        { omega0: raw`\omega_0=\frac{eB}{m}` },
-        { v: raw`v=\frac{eE}{\sqrt{k^2+(m\omega-eB)^2}}` },
-        { omegaPeak: raw`\omega_{\rm p}=\frac{eB}{m}`, vMax: raw`v_{\max}=\frac{eE}{k}` },
-        {
-          bandwidth: raw`|\omega_2-\omega_1|=\begin{cases}\frac{2k}{m},&eB\ge k\\\frac{eB+k}{m},&eB<k\end{cases}`,
-        },
-      ],
-      sc: [
-        { bottom: [7, 'm/s'] },
-        { horizontal: [3.6, 'm'], vertical: [2, 'm'] },
-        {
-          criticalMass: [23.5, 'kg'],
-          heatLaw: raw`Q(x)=\begin{cases}x&0<x<23.5\\\frac{24.5x}{1+x}&x\ge 23.5\end{cases}`,
-        },
-      ],
-      hn: [null, null, null],
-      h1: [
-        { entrySpeed: raw`v_{\rm in}=\sqrt{\frac{2qEd}{m}}` },
-        { returnRatio: [Math.SQRT2 + 1, ''] },
-        { timeFactor: [16 + (9 - 4 * Math.SQRT2) * Math.PI, ''], cycles: [4, ''] },
-      ],
-      h2: [
-        { chargeSign: [-1, ''], specificCharge: raw`\frac{|q|}{m}=\frac{\sqrt{3}v_0}{BR}` },
-        { voltage: raw`U_{ab}=\frac{BRv_0\sqrt{3}}{8}` },
-        {
-          outerFields: raw`\frac{B_{\rm out}}B\in\left\{\frac{1}{4},\ \frac{\sqrt{3}}{12},\ \frac{1}{12}\right\}`,
-        },
-      ],
-      h3: [
-        { speed: raw`v_A=\sqrt{v_0^2-2\left(1+k_1\right)gH}` },
-        { compression: raw`x_m=\frac{(1+k_2)Mg}{k}` },
-        {
-          friction: raw`F_A(x)=\frac{m}{2x_m}\left[v_0^2-2\left(1+k_1\right)gH\right]-mg-kx,\quad 0\le x<x_m`,
-        },
+      a4: [
+        { voltage: raw`U=\frac{2E_k-mv_0^2}{2e}` },
+        { field: raw`B_1=\frac{1}{2}\frac{mv}{eL}` },
+        { direction: [-45, '°'] },
       ],
     }
+  : unseen
+    ? {
+        s1: [
+          { voltage: raw`U_0=\frac{eB^2R^2}{2m}` },
+          { time: raw`t=\frac{2\pi m}{eB}` },
+          { area: raw`S=\frac{(19+4\sqrt{3})\pi+6\sqrt{3}}{12}R^2` },
+        ],
+        s2: [
+          { E: raw`E=\frac{3mv_0^2}{2qd},\quad -\hat y` },
+          { B1: raw`B_1=\frac{3mv_0}{4qd},\quad \otimes`, B2: raw`B_2=\frac{3mv_0}{2qd},\quad \otimes` },
+          {
+            position: raw`(x_{n},y_{n})=\left(\frac{\left(12n+4\right)d}{3},0\right),\quad n=1,2,\ldots`,
+            time: raw`t_{n}=\frac{\left[(6n-2)\pi+4n\right]d}{3v_0},\quad n=1,2,\ldots`,
+          },
+        ],
+      }
+    : {
+        js: [{ impulse: [4, 'N·s'] }, { minLength: [13 / 3, 'm'] }, { totalSlipTime: [4, 's'] }],
+        slope: [
+          { impactSpeed: [2, 'm/s'] },
+          { stopTime: [0.25, 's'], heat: [6.5, 'J'] },
+          { maxHeight: [0.6, 'm'] },
+        ],
+        yt: [
+          { clearance: raw`\ell_{\min}=\frac{2m v_0^2}{(M+m)\mu g}` },
+          { returns: [0, ''], finalGap: raw`d_{\rm f}=\frac{11}{100}\frac{v_0^2}{\mu g}` },
+        ],
+        yc: [
+          { charge: [0.25, 'C'] },
+          { firstTime: [1, 's'], capacitorEnergy: [0.5, 'J'] },
+          { totalTime: [1.5 * (1 + Math.sqrt(0.2)), 's'] },
+        ],
+        hd: [null, null, null, null],
+        hrb: [null, null, null],
+        aq: [null, null, null],
+        xc: [
+          { omega0: raw`\omega_0=\frac{eB}{m}` },
+          { v: raw`v=\frac{eE}{\sqrt{k^2+(m\omega-eB)^2}}` },
+          { omegaPeak: raw`\omega_{\rm p}=\frac{eB}{m}`, vMax: raw`v_{\max}=\frac{eE}{k}` },
+          {
+            bandwidth: raw`|\omega_2-\omega_1|=\begin{cases}\frac{2k}{m},&eB\ge k\\\frac{eB+k}{m},&eB<k\end{cases}`,
+          },
+        ],
+        sc: [
+          { bottom: [7, 'm/s'] },
+          { horizontal: [3.6, 'm'], vertical: [2, 'm'] },
+          {
+            criticalMass: [23.5, 'kg'],
+            heatLaw: raw`Q(x)=\begin{cases}x&0<x<23.5\\\frac{24.5x}{1+x}&x\ge 23.5\end{cases}`,
+          },
+        ],
+        hn: [null, null, null],
+        h1: [
+          { entrySpeed: raw`v_{\rm in}=\sqrt{\frac{2qEd}{m}}` },
+          { returnRatio: [Math.SQRT2 + 1, ''] },
+          { timeFactor: [16 + (9 - 4 * Math.SQRT2) * Math.PI, ''], cycles: [4, ''] },
+        ],
+        h2: [
+          { chargeSign: [-1, ''], specificCharge: raw`\frac{|q|}{m}=\frac{\sqrt{3}v_0}{BR}` },
+          { voltage: raw`U_{ab}=\frac{BRv_0\sqrt{3}}{8}` },
+          {
+            outerFields: raw`\frac{B_{\rm out}}B\in\left\{\frac{1}{4},\ \frac{\sqrt{3}}{12},\ \frac{1}{12}\right\}`,
+          },
+        ],
+        h3: [
+          { speed: raw`v_A=\sqrt{v_0^2-2\left(1+k_1\right)gH}` },
+          { compression: raw`x_m=\frac{(1+k_2)Mg}{k}` },
+          {
+            friction: raw`F_A(x)=\frac{m}{2x_m}\left[v_0^2-2\left(1+k_1\right)gH\right]-mg-kx,\quad 0\le x<x_m`,
+          },
+        ],
+      }
 const { EXAM_CORE = 'src/core', EXAM_INPUT, EXAM_DIAGNOSTIC } = process.env
 const get = (name) => import(pathToFileURL(resolve(EXAM_CORE, name + '.ts')))
 const parser = await get('parse')
 const { solve, examples } = await get('solve')
 const input = JSON.parse(
-  readFileSync(EXAM_INPUT ?? (unseen ? 'bench/exam-unseen.json' : 'bench/exam-inputs.json'), 'utf8'),
+  readFileSync(
+    EXAM_INPUT ??
+      (next ? 'bench/exam-next.json' : unseen ? 'bench/exam-unseen.json' : 'bench/exam-inputs.json'),
+    'utf8',
+  ),
 )
 if (Object.keys(input).length !== Object.keys(rubric).length)
   throw Error('请提供完整的 ' + Object.keys(rubric).length + ' 道样本。')
@@ -138,6 +169,7 @@ function grade(id, r) {
         ),
       ),
   )
+  if (id === 'a1' && !answers.find((a) => a.key === 'focusField')?.label?.includes('向外')) marks[2] = false
   const count = marks.filter(Boolean).length
   const status = r.error
     ? '拒答'
@@ -187,9 +219,10 @@ const info = {
   version: EXAM_CORE,
   input: EXAM_INPUT ? '本机自备文本' : '独立改述',
   diagnostic: !!EXAM_DIAGNOSTIC,
-  development: unseen ? undefined : total(results.slice(0, 10)),
-  extra: unseen ? undefined : total(results.slice(10)),
+  development: next || unseen ? undefined : total(results.slice(0, 10)),
+  extra: next || unseen ? undefined : total(results.slice(10)),
   later: unseen ? total(results) : undefined,
+  next: next ? total(results) : undefined,
   overall: total(results),
   results,
 }

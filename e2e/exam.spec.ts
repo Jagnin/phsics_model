@@ -1,3 +1,5 @@
+import next from '../bench/exam-next.json' with { type: 'json' }
+import daily from '../bench/short.json' with { type: 'json' }
 import inputs from '../bench/exam-inputs.json' with { type: 'json' }
 import { test, expect, type Page } from '@playwright/test'
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
@@ -130,3 +132,28 @@ test('分层场模型沿用结构化输入，数值更新后重新求解', async
   await expect(p.locator('[data-key=direction] strong')).toHaveText('90 °')
   await expect(p.locator('.katex-error')).toHaveCount(0)
 })
+test('只有等效电阻时不要求电压，也不把测试电压当成已知量', async ({ page: p }) => {
+  await begin(p, daily.C[3].text)
+  await button(p, '确认条件并查看推导').click()
+  await expect(p.locator('[data-key=resistance] strong')).toHaveText('7 Ω')
+  await expect(p.locator('.exam-results > div')).toHaveCount(1)
+  await expect(p.locator('.exam')).toContainText('节点电流')
+})
+test('三角形磁区保留面积可达性警告', async ({ page: p }) => {
+  await begin(p, next.a1)
+  await expect(p.getByRole('alert')).toContainText('不重叠')
+  await button(p, '确认条件并查看推导').click()
+  await expect(p.locator('[data-key=areaBound]')).toContainText('下界')
+  await expect(p.locator('[data-key=area]')).toHaveCount(0)
+})
+for (const id of ['a2', 'a3', 'a4'] as const) {
+  test('竖屏逐问推导 ' + id, async ({ page: p }) => {
+    await p.setViewportSize({ width: 375, height: 810 })
+    await begin(p, next[id])
+    await button(p, '确认条件并查看推导').click()
+    await expect(p.locator('.exam-results > div')).toHaveCount(id === 'a2' ? 4 : 3)
+    await expect(p.getByRole('alert')).toHaveCount(0)
+    await expect(p.locator('.katex-error')).toHaveCount(0)
+    expect(await p.locator('.modal-content').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+  })
+}

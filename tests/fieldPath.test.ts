@@ -152,3 +152,57 @@ test('质子与电子 · 科学计数法、磁场强度和电荷符号', () => {
   ])
     assert.throws(() => interpretOffline(b))
 })
+test('混联等效 · 无电源时用电导化简，并与节点法独立核对', () => {
+  const s = '2Ω和8Ω两个定值电阻串联，再把这组电阻与一个15Ω的电阻并联。电路的等效电阻是多少？'
+  const d = interpretOffline(s)
+  assert.equal(d.kind, 'derivation')
+  assert.equal(d.report.answers.length, 1)
+  near(d.report.answers[0].value!, 6)
+  assert.throws(() => interpretOffline(s.replace('等效电阻', '总电流')))
+  assert.throws(() => interpretOffline(s.replace('2Ω', '-2Ω')))
+})
+test('只受洛伦兹力 · 缺电性或电量必须停止，不能把负电强行当正电', () => {
+  const t =
+    '电子以200km/s垂直磁场方向射入匀强磁场，质量9.11×10⁻³¹kg，电荷量大小1.60×10⁻¹⁹C，磁感应强度100mT。只受洛伦兹力，电子的轨道半径是多少米？'
+  const d = interpretOffline(t)
+  assert.equal(d.kind, 'scene')
+  assert.equal(d.scene.bodies[0].charge, -1.6e-19)
+  near(solve(d.scene).metrics.find((x) => x.key === 'R')!.value!, (9.11e-31 * 200000) / (1.6e-19 * 0.1))
+  assert.throws(() => interpretOffline(t.replace('1.60×10⁻¹⁹C', '未知')))
+})
+test('磁场图过强时拒绝越过折返点，改动符号后按积分重新求解', () => {
+  const stem =
+    '电子质量m、电荷量大小e、初速度v₀。（1）B-x图取向里为磁场正向，H=mv/(eL)，图线经过(0,0)、(L/2,H)、(L,0)。沿轴线向右射入速度v，到达x=L时速度方向？'
+  for (const [t, v] of [
+    [stem, -30],
+    [stem.replace('L/2,H', 'L/2,−H'), 30],
+  ] as const) {
+    const a = interpretOffline(t)
+    assert.equal(a.kind, 'derivation')
+    near(a.report.answers[0].value!, v)
+  }
+  assert.throws(() => interpretOffline(stem.replace('H=mv', 'H=3mv')), /折返/)
+})
+test('临界模型 · 改成三组条带，最大发射速率随层数变化', () => {
+  const s =
+    '沿y轴正向依次是第一层电场、第一层磁场、第二层电场、第二层磁场、第三层电场、第三层磁场。宽度均为d。匀强电场均为E，沿y轴负向，匀强磁场均为B，垂直纸面向外。电子源发射的电子均未越过第三层磁场上边界。初速近似为零的电子恰不能进入第二层电场。（1）求最大发射速率。'
+  const a = interpretOffline(s)
+  assert.equal(a.kind, 'derivation')
+  assert.ok(a.report.answers[0].tex?.includes('sqrt{6}'))
+  assert.throws(() => interpretOffline(s.replace('近似为零', '很大')))
+})
+test('电路代词绑定 · 不把回指的上一部分识别成新操作', () => {
+  const text = '10Ω和20Ω两电阻串联，然后将该串联部分与15Ω电阻并联，求总电阻。'
+  const d = interpretOffline(text)
+  assert.equal(d.kind, 'derivation')
+  near(d.report.answers[0].value!, 10)
+  assert.throws(() => interpretOffline(text.replace('该串联', '该并联')), /回指/)
+})
+test('粒子命名与荷质比解耦 · 氦核在匀强磁场的周期', () => {
+  const t =
+    '氦核以5×10⁵m/s垂直磁场方向射入足够大的匀强磁场，磁感应强度为0.3T，质量为6.64×10⁻²⁷kg，电荷量为+3.2×10⁻¹⁹C，不计重力，求周期。'
+  const d = interpretOffline(t)
+  assert.equal(d.kind, 'scene')
+  near((solve(d.scene).metrics.find((x) => x.key === 'T')!.value * 3.2e-19 * 0.3) / 6.64e-27, 2 * Math.PI)
+  assert.throws(() => interpretOffline(t.replace('+3.2', '-3.2')))
+})
