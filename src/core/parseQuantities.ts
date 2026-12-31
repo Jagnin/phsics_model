@@ -185,8 +185,52 @@ export class Readings {
   }
 }
 
+// Trig data describe the given incline, not additional independent angles.
+// Keep the question unchanged and replace only the numeric angle in the model.
+function slopeFacts(normalized: string) {
+  if (!/斜面|斜坡|坡道|山坡|坡角/.test(normalized) || !/(?:sin|cos)/i.test(normalized))
+    return { input: normalized }
+  const terms = new Map<string, number>()
+  const expected: number[] = []
+  const input = normalized.replace(
+    /(sin|cos)\(?(\d+(?:\.\d+)?[°度]|[αθ])\)?(?:=|≈)(\d+(?:\.\d+)?|\.\d+)(?=[,;。)?]|$|sin|cos)/gi,
+    (_, name: string, angle: string, value: string) => {
+      const k = name.toLowerCase()
+      if (terms.has(k)) throw Error('请只提供同一个斜面的正弦和余弦值。')
+      terms.set(k, Number(value))
+      if (!/[αθ]/.test(angle)) expected.push(parseFloat(angle))
+      return ''
+    },
+  )
+  const sin = terms.get('sin'),
+    cos = terms.get('cos')
+  if (
+    !sin ||
+    !cos ||
+    sin >= 1 ||
+    cos >= 1 ||
+    /(?:sin|cos)/i.test(input) ||
+    Math.abs(Math.hypot(sin, cos) - 1) > 0.001
+  )
+    throw Error('请核对同一倾角的 sin 和 cos，两者无单位，平方和应为 1。')
+  const equivalent = (Math.atan2(sin, cos) * 180) / Math.PI
+  return {
+    input,
+    apply: (values: Reading[]) => {
+      const angles = values.filter((r) => r.dim === 'angle')
+      if (
+        angles.length !== 1 ||
+        expected.some((a) => Math.abs(a - angles[0].value) > 1e-7) ||
+        Math.abs(angles[0].value - equivalent) > 0.3
+      )
+        throw Error('请给出唯一的斜面倾角，并检查 sin、cos 是否与该倾角一致。')
+      angles[0].value = equivalent
+    },
+  }
+}
+
 export function extract(question: string) {
-  const input = question
+  const normalized = question
     .replace(/([×*]10)([⁺⁻]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+)/g, '$1^$2')
     .normalize('NFKC')
     // Scores and numbered requests are not measurements. Preserve every request.
@@ -207,6 +251,7 @@ export function extract(question: string) {
       /[,。](?=(?:物体|小车|物块|滑块|砝码|小球)?[A-H甲乙丙丁戊己庚辛](?:车|球|块)?的?(?:质量|初位置|初始位置|初坐标|位于x))/g,
       ';',
     )
+  const { input, apply } = slopeFacts(normalized)
   const numbers = /[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?/gi
   const values: Reading[] = []
   let match
@@ -254,5 +299,6 @@ export function extract(question: string) {
       end: numbers.lastIndex,
     })
   }
+  apply?.(values)
   return { input, quantities: new Readings(values) }
 }

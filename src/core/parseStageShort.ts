@@ -1,0 +1,69 @@
+import { coefficient, signed } from './parseActors'
+import { Readings } from './parseQuantities'
+import type { Scene } from './types'
+
+// At a specified impact the collision itself defines the space and time origins.
+// No inference about the separation or approach duration is possible.
+export function contactAtOrigin(question: string, text: string, q: Readings): Scene {
+  if (
+    !/水平|一维|直线|直轨/.test(text) ||
+    !/光滑|无摩擦|不计摩擦|忽略摩擦|无外力/.test(text) ||
+    /非正碰|斜面|斜碰|弹簧|分离|推力|牵引|粗糙|反弹|墙|引力|阻尼|变速|加速|减速|转动|绳|电场|磁场|爆炸|第三|另有|初位置|初始位置|[不未](?:会|再|能)?[黏粘]|不光滑|向左为正/.test(
+      text,
+    )
+  )
+    throw Error('未给初位置时，请确认两物体在光滑直线上无外力正碰。')
+  const target =
+    text.match(/(?:求|计算|问)(.*)/)?.[1] ??
+    text.split(/[;,。]/).find((part) => /多大|多少|\?/.test(part)) ??
+    ''
+  if (
+    !/速度|速率/.test(target) ||
+    /时间|时刻|多久|何时|位置|距离|位移|动能|动量|损失|冲量|加速度|初速|碰(?:撞)?前|平均|相对|热量|功|力/.test(
+      target,
+    )
+  )
+    throw Error('只知道碰前速度时，当前仅支持求碰后共同速度或速率。求相遇时刻或位置需补充初位置。')
+  const { restitution } = coefficient(text.replace(/粘合|黏合|合为一体/g, '粘连'), q.take('restitution'))
+  if (restitution !== 0) throw Error('求共同速度须说明两物体碰后粘连，或恢复系数为零。')
+  const masses = q.list().filter((r) => r.dim === 'mass')
+  if (masses.length !== 2) throw Error('请分别给出碰撞两物体的质量。')
+  const before = text.slice(0, masses[1].start)
+  const split = Math.max(...[',', ';', '。'].map((c) => before.lastIndexOf(c)))
+  if (split < masses[0].end) throw Error('请分句描述两个物体各自的质量、速度和方向。')
+  const readings = q.drain()
+  const bodies = [0, 1]
+    .map((i) => {
+      const part =
+        i === 0
+          ? text.slice(0, split)
+          : text.slice(split + 1).split(/求|问|计算|两车|两球|两物体|甲乙|甲和乙|甲与乙/)[0]
+      const names = [...new Set(part.match(/[A-H甲乙丙丁戊己庚辛]/g))]
+      if (names.length > 1) throw Error('请将物体名称、质量与速度写在同一分句。')
+      const fields = new Readings(readings.filter((r) => r.start < split === (i === 0)))
+      const mass = fields.take('mass')
+      const speed = fields.take('speed')
+      fields.done()
+      const still = /静止|速度为零/.test(part)
+      if (!mass || (!still && speed === undefined) || (still && speed))
+        throw Error('请为每个物体给出唯一的质量和碰前速度，或明确静止。')
+      if (speed && !/(向|朝|往)[左右]|正向|负向|[正负]方向/.test(part))
+        throw Error('请明确每个运动物体的速度方向。')
+      return { id: names[0] ?? (i ? 'B' : 'A'), mass, x: 0, velocity: signed(speed ?? 0, part) }
+    })
+    .sort((a, b) => b.velocity - a.velocity)
+  if (
+    bodies[0].id === bodies[1].id ||
+    bodies[0].velocity === bodies[1].velocity ||
+    (/迎面|相向/.test(text) && bodies[0].velocity * bodies[1].velocity >= 0)
+  )
+    throw Error('请核对两个物体的名称与碰撞前运动方向。')
+  return {
+    domain: 'collision',
+    title: '一维粘连碰撞 · 以碰撞点和碰撞瞬间为原点',
+    question,
+    restitution,
+    bodies,
+    targets: [/速率|速度的?大小/.test(target) ? 'commonSpeed' : 'commonVelocity'],
+  }
+}

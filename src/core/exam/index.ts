@@ -1,3 +1,6 @@
+import { parseTriangleField } from './triangleField'
+import { parseSlidingSpring } from './slidingSpring'
+import { parseLayers } from './layers'
 import { parseVelocityLoop } from './velocityLoop'
 import { parseSector } from './sector'
 import { parseSpringChain } from './springChain'
@@ -14,10 +17,13 @@ import type { ExamReport } from './types'
 export function derive(text: string): ExamReport | null {
   guard(text.length <= 4000, '请控制在 4000 字以内。')
   const r =
+    parseSlidingSpring(text) ??
     parseWallReturn(text) ??
     parseBoard(text) ??
     parseTransfer(text) ??
     parseOscillation(text) ??
+    parseTriangleField(text) ??
+    parseLayers(text) ??
     parseResonance(text) ??
     parseSpringChain(text) ??
     parseVelocityLoop(text) ??

@@ -1,3 +1,4 @@
+import { fieldPathReport } from './core/exam/fieldPath'
 import { useMemo, useEffect, useRef, useState } from 'react'
 import {
   ArrowRight,
@@ -191,7 +192,12 @@ export function ProblemInput({ initial, json, status, load }: Props) {
     setError('')
     try {
       if (mode === 3) {
-        const data = validate(JSON.parse(model))
+        const candidate = JSON.parse(model)
+        if (candidate?.domain === 'fieldPath') {
+          setReport(fieldPathReport(candidate))
+          return
+        }
+        const data = validate(candidate)
         solve(data)
         load(data, review || '结构化输入')
       } else {
@@ -221,7 +227,8 @@ export function ProblemInput({ initial, json, status, load }: Props) {
       setAccept(false)
     }
   }
-  if (report) return <ExamView text={text} report={report} edit={() => setReport(null)} />
+  if (report)
+    return <ExamView text={mode === 3 ? model : text} report={report} edit={() => setReport(null)} />
   const changeText = (s: string) => {
     setText(s)
     setAccept(false)
@@ -382,6 +389,39 @@ export function ProblemInput({ initial, json, status, load }: Props) {
           )}
           <details className="guide">
             <summary>模型字段与单位</summary>
+            <p>
+              分层场模型 fieldPath 中，chargeMass 为带符号比荷（C/kg），speed 为初速（m/s），angle 为与 +x
+              轴夹角（度）。layers 按穿越顺序排列，每层给出 width（m）和 electric（沿 x 的电场，V/m）或
+              magnetic（起止磁感应强度，T，向外为正）。
+            </p>
+            <button
+              className="link"
+              disabled={editingSpatial}
+              onClick={() => {
+                setError('')
+                setReview('')
+                setRaw(false)
+                setModel(
+                  JSON.stringify(
+                    {
+                      domain: 'fieldPath',
+                      chargeMass: -1,
+                      speed: 2,
+                      angle: 0,
+                      layers: [
+                        { width: 1, electric: -2 },
+                        { width: 1, magnetic: [2, 2] },
+                        { width: 1, magnetic: [0, -2] },
+                      ],
+                    },
+                    null,
+                    2,
+                  ),
+                )
+              }}
+            >
+              填入分层场例题
+            </button>
             <p>
               使用 SI 数值。运动模型的 angle 从水平向右起算，光学的 angle 从法线起算（度），温度用
               °C。轨道向右下倾斜 30° 写作 -30。物体 id 不可重复。

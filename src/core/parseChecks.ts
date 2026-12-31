@@ -26,6 +26,7 @@ export function checkMotionQuestion(scene: Scene, input: string) {
       throw new Error('自由飞行模型没有接触面，无法计算支持力或摩擦力。')
     for (const part of request.split(/[、和及与,]/)) {
       if (!part || /^(?:取)?(?:g|重力加速度)=|^(?:小车|滑块|物体)?[ABCDEFGH甲乙丙丁]$/.test(part)) continue
+      if (scene.ground && scene.targets?.includes('x') && /多远/.test(part)) continue
       if (
         /角动量|角速度|角加速度|电势|角度|夹角|温度|电荷|转动惯量/.test(part) ||
         !/速度|速率|初速|末速|位移|路程|距离|时间|多久|几秒|时刻|何时|用时|位置|坐标|高度|射程|动能|重力势能|弹性势能|机械能|功|动量|冲量|支持力|张力|弹力|摩擦力|拉力|重力|合力|受力|生热|热量|碰撞次数|损失|形变量/.test(

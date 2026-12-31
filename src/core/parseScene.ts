@@ -2,6 +2,7 @@ import type { Body, Scene } from './types'
 import type { Readings } from './parseQuantities'
 import { collision, lever, mixture, pulley, railPair } from './parseGroups'
 import { isStaged, parseStages } from './parseStages'
+import { contactAtOrigin } from './parseStageShort'
 import { asMechanism, isMechanism } from './parseMechanism'
 
 function need<T>(value: T | undefined, what: string): T {
@@ -111,9 +112,12 @@ function circular(question: string, text: string, q: Readings): Scene {
 function ballistic(question: string, text: string, q: Readings, mass?: number, gravity?: number): Scene {
   const duration = q.take('time')
   const height = q.one('length')
-  if (height && /水平|位移|射程/.test(height.before.slice(-4))) unsupported('本地抛体解析仅支持已知初始高度')
+  const fromGround = height && /(?:距|离)(?:水平)?地面(?:的?高度)?$/.test(height.before)
+  if (height && !fromGround && /水平|位移|射程/.test(height.before.slice(-4)))
+    unsupported('本地抛体解析仅支持已知初始高度')
   if (
     height &&
+    !fromGround &&
     !/(高|离地|距地|上方|楼顶|距水平面)/.test(height.before.slice(-8) + height.after.slice(0, 6))
   ) {
     unsupported('请明确长度表示距地面的初始高度')
@@ -166,9 +170,21 @@ function ballistic(question: string, text: string, q: Readings, mass?: number, g
       -1e-7
   )
     unsupported('该时刻物体已落地，请缩短观察时长')
+  const asked =
+    text.match(/(?:求|问|计算)(.*)/)?.[1] ??
+    text.split(/[,。;]/).find((part) => /多远|水平距离/.test(part)) ??
+    ''
+  const horizontalRange = /水平距离|正下方.{0,10}(?:多远|距离)|水平.{0,6}多远/.test(asked)
+  if (/多远/.test(asked) && !horizontalRange)
+    unsupported('请明确是在求水平距离，还是抛出点与落点之间的直线距离')
   return {
     domain: 'dynamics',
     title: drop ? '自由落体' : flat ? '平抛运动' : up || down ? '竖直抛体' : '斜抛运动',
+    ...(duration === undefined &&
+    horizontalRange &&
+    !/时间|速度|速率|用时|高度|动能|动量|功|多久|几秒|何时/.test(asked)
+      ? { targets: ['x'] }
+      : {}),
     question,
     gravity,
     duration,
@@ -195,7 +211,7 @@ function rail(question: string, text: string, q: Readings, mass?: number, gravit
   let speed = q.take('speed')
   const rest = /由静止|从静止|初始静止|静止.{0,6}(释放|开始|放开)|静止的|初速(?:度)?=零/.test(text)
   if (rest && speed) unsupported('同时出现静止与非零速度，请说明哪一个是初始状态')
-  speed = rest ? 0 : need(speed, '初速度（m/s），或注明“从静止开始”')
+  if (rest) speed = 0
   const mu = q.take('mu')
   const muStatic = q.take('muStatic')
   const smooth = /光滑|无摩擦|不计摩擦|忽略摩擦|摩擦.{0,4}(不计|忽略)/.test(text)
@@ -246,6 +262,18 @@ function rail(question: string, text: string, q: Readings, mass?: number, gravit
     duration === undefined &&
     /加速度|支持力|摩擦力|合力/.test(target) &&
     !/位移|路程|时间|多久|速率|(?<!加)速度|能量|动能|功/.test(target)
+  // The downhill acceleration is independent of speed while kinetic friction acts.
+  // The zero-speed limit is only equivalent if the same downhill motion would begin at rest.
+  const limit =
+    speed === undefined &&
+    sloping &&
+    initial &&
+    downhill &&
+    !uphill &&
+    force === undefined &&
+    !/停下|停止|将要|刚好|恰好|静止|减速|匀速|推力|拉力|外力/.test(text) &&
+    Math.tan((slope * Math.PI) / 180) > (muStatic ?? mu ?? 0) + 1e-9
+  speed = limit ? 0 : need(speed, '初速度（m/s），或注明“从静止开始”')
   if (!initial) need(duration, '运动时长（s）')
   if (acceleration && duration && /减速/.test(text) && speed + acceleration * duration < 0) {
     unsupported('在指定时刻之前已减速到零，需明确之后的受力')
@@ -264,7 +292,10 @@ function rail(question: string, text: string, q: Readings, mass?: number, gravit
   const title = sloping ? '斜面上的运动' : '水平直线运动'
   return {
     domain: 'dynamics',
-    title: title + (initial ? ' · 初态分析（观察 1 s）' : ''),
+    title:
+      title +
+      (/(?:sin|cos)/i.test(question) ? ' · 按题给三角值换算倾角' : '') +
+      (limit ? ' · 初速未知，动画用零初速极限示意（1 s）' : initial ? ' · 初态分析（观察 1 s）' : ''),
     ...(initial
       ? {
           targets: [
@@ -368,7 +399,8 @@ export function asScene(question: string, text: string, q: Readings): Scene {
   else if (isStaged(text, q)) scene = parseStages(question, text, q)
   else if (/定滑轮/.test(text) && /悬挂|悬吊/.test(text)) scene = railPair(question, text, q)
   else if (/滑轮/.test(text)) scene = pulley(question, text, q)
-  else if (/碰撞|相撞/.test(text)) scene = collision(question, text, q)
+  else if (/碰撞|相撞|正碰|撞上/.test(text))
+    scene = q.has('length') ? collision(question, text, q) : contactAtOrigin(question, text, q)
   else if (/杠杆/.test(text)) scene = lever(question, text, q)
   else if (/吸热|比热|温度|绝热|混合/.test(text)) scene = mixture(question, text, q)
   else if (/电阻|电路|串联|并联|电压|电流/.test(text)) scene = circuit(question, text, q)

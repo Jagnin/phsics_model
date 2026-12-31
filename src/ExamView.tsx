@@ -17,6 +17,7 @@ function Equation({ source }: { source: string }) {
   return <div className="equation" dangerouslySetInnerHTML={{ __html: html }} />
 }
 export function ExamView({ report: r, text, edit }: { report: ExamReport; text: string; edit: () => void }) {
+  const structured = text.trimStart().startsWith('{')
   const [confirmed, show] = useState(false)
   const top = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
@@ -30,7 +31,7 @@ export function ExamView({ report: r, text, edit }: { report: ExamReport; text: 
           <BookOpen size={15} /> 本地推导 · {confirmed ? '分问解答' : '条件核对'}
         </span>
         <button className="link" onClick={edit}>
-          <ArrowLeft size={14} /> 返回修改题干
+          <ArrowLeft size={14} /> {structured ? '返回修改模型' : '返回修改题干'}
         </button>
       </header>
       <h2>{r.title}</h2>
@@ -102,7 +103,11 @@ export function ExamView({ report: r, text, edit }: { report: ExamReport; text: 
               <li key={a.key}>{a.key === 'returns' ? '是否再次撞墙' : a.label}</li>
             ))}
           </ul>
-          <p>请对照原图检查几何与方向。本次按文字条件推导，未识别图片，不生成假定的运动轨迹。</p>
+          <p>
+            {structured
+              ? '本次按模型字段计算，请检查单位、正负号与各层次序。'
+              : '本次按文字条件推导，未识别图片。请对照原图检查几何、方向和物体编号。'}
+          </p>
           <button className="primary" onClick={() => show(true)}>
             <CircleCheck size={17} />
             确认条件并查看推导

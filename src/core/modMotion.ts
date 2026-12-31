@@ -50,6 +50,12 @@ export function impact(s: Scene): Solution {
     metrics: [
       metric('v1', a.id + ' 碰后速度', 'v₁', 'm/s', v1),
       metric('v2', b.id + ' 碰后速度', 'v₂', 'm/s', v2),
+      ...(e === 0
+        ? [
+            metric('commonVelocity', '碰后共同速度', 'v', 'm/s', v1),
+            metric('commonSpeed', '碰后共同速率', '|v|', 'm/s', Math.abs(v1)),
+          ]
+        : []),
       metric('time', '碰撞时刻', 't₀', 's', tc),
       metric('position', '相遇位置', 'x₀', 'm', xc),
       metric('loss', '动能损失', 'ΔE', 'J', loss),
@@ -59,8 +65,10 @@ export function impact(s: Scene): Solution {
     ],
     steps: [
       step(
-        '确定相遇时刻',
-        '取向右为正方向。两质点相距 ' + (y - x).toPrecision(4) + ' m，距离以两者的相对速度缩短。',
+        tc === 0 ? '选取碰撞参考点' : '确定相遇时刻',
+        tc === 0
+          ? '以两物体相碰瞬间为零时刻，向右为正。给定的是碰前速度，画面从碰后开始。'
+          : '取向右为正方向。两质点相距 ' + (y - x).toPrecision(4) + ' m，距离以两者的相对速度缩短。',
         tex`t_0=\frac{x_2-x_1}{u_1-u_2}=${val(tc)}\,\mathrm{s}`,
         0,
       ),

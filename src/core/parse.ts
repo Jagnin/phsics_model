@@ -1,3 +1,4 @@
+import { electrical } from './parseElectrical'
 import type { Scene } from './types'
 import { validate } from './validate'
 import { extract } from './parseQuantities'
@@ -29,6 +30,8 @@ export function interpretOffline(text: string) {
 export function parseOffline(text: string): Scene {
   const question = text.trim()
   if (!question || question.length > 4000) throw new Error('请输入一段 4000 字以内、包含数值和单位的物理题。')
+  const extra = electrical(question)
+  if (extra) return validate(extra)
   const fem = parseFem(question)
   if (fem) return validate(fem)
   if (isSpatialText(question)) return validate(parseSpatial(question))
