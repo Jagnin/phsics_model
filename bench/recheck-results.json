@@ -1,0 +1,669 @@
+{
+  "rows": [
+    {
+      "group": "A",
+      "commit": "67f2bb6",
+      "rows": [
+        {
+          "group": "A",
+          "topic": "匀变速直线运动",
+          "key": "s",
+          "value": 27,
+          "unit": "m",
+          "actual": 26.99999999999983,
+          "ok": true,
+          "message": "通过"
+        },
+        {
+          "group": "A",
+          "topic": "斜面牛顿定律",
+          "key": "initial.a",
+          "value": 4,
+          "unit": "m/s²",
+          "ok": false,
+          "message": "无法确认数值 0.6 的单位。请补全单位，摩擦因数等无量纲量需标注名称。"
+        },
+        {
+          "group": "A",
+          "topic": "平抛",
+          "key": "x",
+          "value": 15,
+          "unit": "m",
+          "ok": false,
+          "message": "本地抛体解析仅支持已知初始高度。请改用结构化输入，或补充条件后再试。"
+        },
+        {
+          "group": "A",
+          "topic": "串并联电阻",
+          "key": "current",
+          "value": 1.5,
+          "unit": "A",
+          "ok": false,
+          "message": "请逐一写出各电阻的阻值，并指明串联或并联。请改用结构化输入，或补充条件后再试。"
+        },
+        {
+          "group": "A",
+          "topic": "动量碰撞",
+          "key": "commonSpeed",
+          "value": 1.5,
+          "unit": "m/s",
+          "ok": false,
+          "message": "请按物体分别描述所有属性，在两个物体的条件之间用分号“；”隔开。"
+        },
+        {
+          "group": "A",
+          "topic": "带电粒子在匀强磁场偏转",
+          "key": "R",
+          "value": 0.0167,
+          "unit": "m",
+          "ok": false,
+          "message": "无法确认数值 0.20 的单位。请补全单位，摩擦因数等无量纲量需标注名称。"
+        }
+      ]
+    },
+    {
+      "group": "B",
+      "commit": "e8e1526",
+      "rows": [
+        {
+          "group": "B",
+          "topic": "匀变速直线运动",
+          "key": "distance",
+          "value": 30,
+          "unit": "m",
+          "ok": false,
+          "message": "本地规则无法确认所求物理量，请逐项写明，例如“求末速度和总位移”。"
+        },
+        {
+          "group": "B",
+          "topic": "斜面牛顿定律",
+          "key": "initial.a",
+          "value": 4,
+          "unit": "m/s²",
+          "ok": false,
+          "message": "请补充初速度（m/s），或注明“从静止开始”。"
+        },
+        {
+          "group": "B",
+          "topic": "平抛运动",
+          "key": "x",
+          "value": 3,
+          "unit": "m",
+          "ok": false,
+          "message": "请注明接触面光滑或给出摩擦因数。"
+        },
+        {
+          "group": "B",
+          "topic": "串并联电阻",
+          "key": "resistance",
+          "value": 10,
+          "unit": "Ω",
+          "ok": false,
+          "message": "请明确总电源电压和全电路的所求量。"
+        },
+        {
+          "group": "B",
+          "topic": "动量碰撞",
+          "key": "commonVelocity",
+          "value": 0.6,
+          "unit": "m/s",
+          "ok": false,
+          "message": "存在多个同类物理量，请明确各自所属的物体或时间段，改用结构化输入。"
+        },
+        {
+          "group": "B",
+          "topic": "带电粒子在匀强磁场中的偏转",
+          "key": "R",
+          "value": 0.0167,
+          "unit": "m",
+          "ok": false,
+          "message": "请确认单个低速粒子垂直射入匀强磁场，忽略重力及其他作用。"
+        }
+      ]
+    },
+    {
+      "group": "C",
+      "commit": "c9c5ba5",
+      "rows": [
+        {
+          "group": "C",
+          "topic": "匀变速直线运动",
+          "key": "distance",
+          "value": 80,
+          "unit": "m",
+          "ok": false,
+          "message": "路程与距某点的距离含义不同，请给出参考位置与运动方向。请改用结构化输入，或补充条件后再试。"
+        },
+        {
+          "group": "C",
+          "topic": "斜面牛顿定律",
+          "key": "initial.a",
+          "value": 4.9,
+          "unit": "m/s²",
+          "actual": 4.8999999999999995,
+          "ok": true,
+          "message": "通过"
+        },
+        {
+          "group": "C",
+          "topic": "平抛",
+          "key": "x",
+          "value": 3,
+          "unit": "m",
+          "ok": false,
+          "message": "请补充初速度相对于水平线的角度（°）。"
+        },
+        {
+          "group": "C",
+          "topic": "串并联电阻",
+          "key": "resistance",
+          "value": 7,
+          "unit": "Ω",
+          "ok": false,
+          "message": "连接条件中存在歧义或未使用的数值。"
+        },
+        {
+          "group": "C",
+          "topic": "动量碰撞",
+          "key": "commonSpeed",
+          "value": 1.2,
+          "unit": "m/s",
+          "actual": 1.2000000000000002,
+          "ok": true,
+          "message": "通过"
+        },
+        {
+          "group": "C",
+          "topic": "带电粒子在匀强磁场偏转",
+          "key": "R",
+          "value": 0.0415,
+          "unit": "m",
+          "ok": false,
+          "message": "无法确认数值 +3.2e-19 的单位。请补全单位，摩擦因数等无量纲量需标注名称。"
+        }
+      ]
+    },
+    {
+      "group": "A",
+      "commit": "d38b886",
+      "rows": [
+        {
+          "group": "A",
+          "topic": "匀变速直线运动",
+          "key": "s",
+          "value": 27,
+          "unit": "m",
+          "actual": 26.99999999999983,
+          "ok": true,
+          "message": "通过"
+        },
+        {
+          "group": "A",
+          "topic": "斜面牛顿定律",
+          "key": "initial.a",
+          "value": 4,
+          "unit": "m/s²",
+          "actual": 3.9999999999999987,
+          "ok": true,
+          "message": "通过"
+        },
+        {
+          "group": "A",
+          "topic": "平抛",
+          "key": "x",
+          "value": 15,
+          "unit": "m",
+          "actual": 15,
+          "ok": true,
+          "message": "通过"
+        },
+        {
+          "group": "A",
+          "topic": "串并联电阻",
+          "key": "current",
+          "value": 1.5,
+          "unit": "A",
+          "actual": 1.5,
+          "ok": true,
+          "message": "通过"
+        },
+        {
+          "group": "A",
+          "topic": "动量碰撞",
+          "key": "commonSpeed",
+          "value": 1.5,
+          "unit": "m/s",
+          "actual": 1.5,
+          "ok": true,
+          "message": "通过"
+        },
+        {
+          "group": "A",
+          "topic": "带电粒子在匀强磁场偏转",
+          "key": "R",
+          "value": 0.0167,
+          "unit": "m",
+          "actual": 0.016700000000000003,
+          "ok": true,
+          "message": "通过"
+        }
+      ]
+    },
+    {
+      "group": "B",
+      "commit": "d38b886",
+      "rows": [
+        {
+          "group": "B",
+          "topic": "匀变速直线运动",
+          "key": "distance",
+          "value": 30,
+          "unit": "m",
+          "actual": 30.00000000000023,
+          "ok": true,
+          "message": "通过"
+        },
+        {
+          "group": "B",
+          "topic": "斜面牛顿定律",
+          "key": "initial.a",
+          "value": 4,
+          "unit": "m/s²",
+          "actual": 3.999999999999998,
+          "ok": true,
+          "message": "通过"
+        },
+        {
+          "group": "B",
+          "topic": "平抛运动",
+          "key": "x",
+          "value": 3,
+          "unit": "m",
+          "actual": 3,
+          "ok": true,
+          "message": "通过"
+        },
+        {
+          "group": "B",
+          "topic": "串并联电阻",
+          "key": "resistance",
+          "value": 10,
+          "unit": "Ω",
+          "actual": 10,
+          "ok": true,
+          "message": "通过"
+        },
+        {
+          "group": "B",
+          "topic": "动量碰撞",
+          "key": "commonVelocity",
+          "value": 0.6,
+          "unit": "m/s",
+          "actual": 0.5999999999999999,
+          "ok": true,
+          "message": "通过"
+        },
+        {
+          "group": "B",
+          "topic": "带电粒子在匀强磁场中的偏转",
+          "key": "R",
+          "value": 0.0167,
+          "unit": "m",
+          "actual": 0.016700000000000003,
+          "ok": true,
+          "message": "通过"
+        }
+      ]
+    },
+    {
+      "group": "C",
+      "commit": "d38b886",
+      "rows": [
+        {
+          "group": "C",
+          "topic": "匀变速直线运动",
+          "key": "distance",
+          "value": 80,
+          "unit": "m",
+          "actual": 80.00000000000071,
+          "ok": true,
+          "message": "通过"
+        },
+        {
+          "group": "C",
+          "topic": "斜面牛顿定律",
+          "key": "initial.a",
+          "value": 4.9,
+          "unit": "m/s²",
+          "actual": 4.8999999999999995,
+          "ok": true,
+          "message": "通过"
+        },
+        {
+          "group": "C",
+          "topic": "平抛",
+          "key": "x",
+          "value": 3,
+          "unit": "m",
+          "actual": 3,
+          "ok": true,
+          "message": "通过"
+        },
+        {
+          "group": "C",
+          "topic": "串并联电阻",
+          "key": "resistance",
+          "value": 7,
+          "unit": "Ω",
+          "actual": 7,
+          "ok": true,
+          "message": "通过"
+        },
+        {
+          "group": "C",
+          "topic": "动量碰撞",
+          "key": "commonSpeed",
+          "value": 1.2,
+          "unit": "m/s",
+          "actual": 1.2000000000000002,
+          "ok": true,
+          "message": "通过"
+        },
+        {
+          "group": "C",
+          "topic": "带电粒子在匀强磁场偏转",
+          "key": "R",
+          "value": 0.0415,
+          "unit": "m",
+          "actual": 0.0415,
+          "ok": true,
+          "message": "通过"
+        }
+      ]
+    }
+  ],
+  "sets": [
+    {
+      "item": "initial",
+      "commit": "67f2bb6",
+      "results": [
+        {
+          "id": "a1",
+          "status": "拒答",
+          "count": 0,
+          "parts": 4,
+          "marks": [
+            false,
+            false,
+            false,
+            false
+          ]
+        },
+        {
+          "id": "a2",
+          "status": "拒答",
+          "count": 0,
+          "parts": 4,
+          "marks": [
+            false,
+            false,
+            false,
+            false
+          ]
+        },
+        {
+          "id": "a3",
+          "status": "拒答",
+          "count": 0,
+          "parts": 3,
+          "marks": [
+            false,
+            false,
+            false
+          ]
+        },
+        {
+          "id": "a4",
+          "status": "拒答",
+          "count": 0,
+          "parts": 3,
+          "marks": [
+            false,
+            false,
+            false
+          ]
+        }
+      ]
+    },
+    {
+      "item": "corrected",
+      "commit": "d38b886",
+      "results": [
+        {
+          "id": "a1",
+          "status": "部分",
+          "count": 3,
+          "parts": 4,
+          "marks": [
+            true,
+            true,
+            true,
+            false
+          ]
+        },
+        {
+          "id": "a2",
+          "status": "完整",
+          "count": 4,
+          "parts": 4,
+          "marks": [
+            true,
+            true,
+            true,
+            true
+          ]
+        },
+        {
+          "id": "a3",
+          "status": "完整",
+          "count": 3,
+          "parts": 3,
+          "marks": [
+            true,
+            true,
+            true
+          ]
+        },
+        {
+          "id": "a4",
+          "status": "完整",
+          "count": 3,
+          "parts": 3,
+          "marks": [
+            true,
+            true,
+            true
+          ]
+        }
+      ]
+    },
+    {
+      "item": "extra",
+      "commit": "d38b886",
+      "results": [
+        {
+          "id": "s1",
+          "status": "完整",
+          "count": 3,
+          "parts": 3,
+          "marks": [
+            true,
+            true,
+            true
+          ]
+        },
+        {
+          "id": "s2",
+          "status": "完整",
+          "count": 3,
+          "parts": 3,
+          "marks": [
+            true,
+            true,
+            true
+          ]
+        }
+      ]
+    },
+    {
+      "item": "earlier",
+      "commit": "d38b886",
+      "results": [
+        {
+          "id": "js",
+          "status": "完整",
+          "count": 3,
+          "parts": 3,
+          "marks": [
+            true,
+            true,
+            true
+          ]
+        },
+        {
+          "id": "slope",
+          "status": "完整",
+          "count": 3,
+          "parts": 3,
+          "marks": [
+            true,
+            true,
+            true
+          ]
+        },
+        {
+          "id": "yt",
+          "status": "完整",
+          "count": 2,
+          "parts": 2,
+          "marks": [
+            true,
+            true
+          ]
+        },
+        {
+          "id": "yc",
+          "status": "完整",
+          "count": 3,
+          "parts": 3,
+          "marks": [
+            true,
+            true,
+            true
+          ]
+        },
+        {
+          "id": "hd",
+          "status": "拒答",
+          "count": 0,
+          "parts": 4,
+          "marks": [
+            false,
+            false,
+            false,
+            false
+          ]
+        },
+        {
+          "id": "hrb",
+          "status": "拒答",
+          "count": 0,
+          "parts": 3,
+          "marks": [
+            false,
+            false,
+            false
+          ]
+        },
+        {
+          "id": "aq",
+          "status": "拒答",
+          "count": 0,
+          "parts": 3,
+          "marks": [
+            false,
+            false,
+            false
+          ]
+        },
+        {
+          "id": "xc",
+          "status": "完整",
+          "count": 4,
+          "parts": 4,
+          "marks": [
+            true,
+            true,
+            true,
+            true
+          ]
+        },
+        {
+          "id": "sc",
+          "status": "完整",
+          "count": 3,
+          "parts": 3,
+          "marks": [
+            true,
+            true,
+            true
+          ]
+        },
+        {
+          "id": "hn",
+          "status": "拒答",
+          "count": 0,
+          "parts": 3,
+          "marks": [
+            false,
+            false,
+            false
+          ]
+        },
+        {
+          "id": "h1",
+          "status": "完整",
+          "count": 3,
+          "parts": 3,
+          "marks": [
+            true,
+            true,
+            true
+          ]
+        },
+        {
+          "id": "h2",
+          "status": "完整",
+          "count": 3,
+          "parts": 3,
+          "marks": [
+            true,
+            true,
+            true
+          ]
+        },
+        {
+          "id": "h3",
+          "status": "完整",
+          "count": 3,
+          "parts": 3,
+          "marks": [
+            true,
+            true,
+            true
+          ]
+        }
+      ]
+    }
+  ]
+}
