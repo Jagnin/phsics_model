@@ -1,3 +1,5 @@
+import { parseVelocityLoop } from './velocityLoop'
+import { parseSector } from './sector'
 import { parseSpringChain } from './springChain'
 import { parseRegions } from './regions'
 import { parseBoard } from './parseBoard'
@@ -18,6 +20,8 @@ export function derive(text: string): ExamReport | null {
     parseOscillation(text) ??
     parseResonance(text) ??
     parseSpringChain(text) ??
+    parseVelocityLoop(text) ??
+    parseSector(text) ??
     parseRegions(text)
   if (!r) return null
   guard(

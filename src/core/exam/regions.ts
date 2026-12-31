@@ -1,3 +1,4 @@
+import { stripQuestions, circularQuestions } from './returnQuestions'
 import type { Answer, ExamReport } from './types'
 import { guard } from '../modBase'
 
@@ -37,16 +38,17 @@ function assign(s: string, key: string, unit: string) {
   guard(Number.isFinite(x) && x > 0, '请核对 ' + key + ' 的正数值和单位。')
   return x
 }
-function select(asks: string[], selectOne: (q: string) => Answer[]) {
+function select(asks: string[], later: Map<string, Answer[]>, selectOne: (q: string) => Answer[]) {
   const map = new Map<string, Answer>(),
     missing: string[] = []
   for (const q of asks) {
     const rows =
-      /若|改为|改变|变为|后来|假设|再次|第[二三四五\d]|重新|返回|回到|最快|最短|时间|轨迹|路程|位移|偏移|证明|作图|方向角|运动方向|加速度|受力|动量|动能|功率|轨道|周期|速率比|圆心坐标|求证|比值|同时|附加|阻力|另|重力|电场强度|场强/.test(
+      later.get(q) ??
+      (/若|改为|改变|变为|后来|假设|再次|第[二三四五\d]|重新|返回|回到|最快|最短|时间|轨迹|路程|位移|偏移|证明|作图|方向角|运动方向|加速度|受力|动量|动能|功率|轨道|周期|速率比|圆心坐标|求证|比值|同时|附加|阻力|另|重力|电场强度|场强/.test(
         q,
       )
         ? []
-        : selectOne(q)
+        : selectOne(q))
     for (const a of rows) map.set(a.key, a)
     if (!rows.length) missing.push('此问未解，需核对图中边界和后续轨迹条件。' + q.slice(0, 48))
   }
@@ -129,9 +131,11 @@ function linear(s: string, asks: string[]): ExamReport {
   const work = charge + E + width
   const tex = `v_{\\rm in}=\\sqrt{\\frac{2${work}}{${mass}}}`
   const answer = { key: 'entrySpeed', label: '首次进入磁场的速率', unit: 'm/s', tex, value }
+  const more = stripQuestions(s, asks, start, end, release[1], plus ? 1 : -1, mass, charge, width)
   return {
+    diagram: more.diagram,
     title: '跨越平行电场边界',
-    ...select(asks, (t) =>
+    ...select(asks, more.resolved, (t) =>
       /(?:进入|到达|刚入|射入)(?:第一个|第一|首个)?磁场/.test(t) &&
       /速率|速度大小|速度的大小|速度v/.test(t) &&
       !/大小B|磁感应|穿过磁场|离开磁场|时间|第\d|第二/.test(t)
@@ -140,7 +144,8 @@ function linear(s: string, asks: string[]): ExamReport {
     ),
     conditions: [
       `从 ${start} 静止释放，电场力沿边界法线指向 ${end}，跨越距离 ${width}。`,
-      '仅分析第一次到达磁区之前的运动，粒子重力忽略。',
+      '忽略粒子所受重力。',
+      ...more.conditions,
     ],
     steps: [
       {
@@ -153,8 +158,9 @@ function linear(s: string, asks: string[]): ExamReport {
         detail: '粒子从静止出发，电场力的功全部转为动能。',
         tex: `\\tfrac12 ${mass}v_{\\rm in}^2=${work},\\quad ${tex}`,
       },
+      ...more.steps,
     ],
-    checks: ['电荷量乘场强再乘位移的量纲为能量。后续磁区不影响首段末速。'],
+    checks: [...more.checks, '电荷量乘场强再乘位移的量纲为能量。后续磁区不影响首段末速。'],
   }
 }
 
@@ -292,7 +298,8 @@ function radial(s: string, asks: string[]): ExamReport {
     !(asks.some((t) => t.includes('U' + a + b)) && asks.some((t) => t.includes('U' + b + a))),
     '请一次指定一种电势差方向，交换下标时电压变号。',
   )
-  const query = select(asks, (t) => {
+  const more = circularQuestions(s, asks, p, theta, Number(radii[2]), scale, sign, R)
+  const query = select(asks, more.resolved, (t) => {
     const result: Answer[] = []
     if (/磁感应强度|磁场大小|回旋|周期|半径|第三|III区/.test(t)) return []
     if (/电性|正负|电荷符号/.test(t)) result.push(polarity)
@@ -304,9 +311,11 @@ function radial(s: string, asks: string[]): ExamReport {
   return {
     title: '圆形磁区与辐向电场',
     ...query,
+    diagram: more.diagram,
     conditions: [
       `内圆半径 ${R}，粒子从 ${p} 径向入射，在 ${k} 出射，两点对圆心张角 ${theta}°。`,
       `从 ${a} 穿过环形电场到 ${b}，电场指${radial[2]}，速率变为原来的 ${final[1] || 1}/${final[3] || 1}。`,
+      ...more.conditions,
     ],
     steps: [
       {
@@ -330,8 +339,10 @@ function radial(s: string, asks: string[]): ExamReport {
         detail: '只需求两个等势圆之间的电势差，无需假定场强沿半径恒定。',
         tex: U(false).tex,
       },
+      ...more.steps,
     ],
     checks: [
+      ...more.checks,
       '磁场不做功，比荷使用电荷量的绝对值，电场力做功使用有符号电荷。',
       '磁感应强度与长度、速率的乘积具有电压量纲。',
     ],

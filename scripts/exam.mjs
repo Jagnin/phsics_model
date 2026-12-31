@@ -10,10 +10,23 @@ import katex from 'katex'
 // Symbolic forms are regression snapshots after a manual derivation check, not a CAS.
 const raw = String.raw
 const unseen = process.argv.includes('--unseen')
-// These six subquestions are unimplemented at the second freeze. A future
-// response requires manual marking against the linked solutions.
+// Historical holdouts are now regression cases. Results from the original freezes stay archived.
 const rubric = unseen
-  ? { s1: [null, null, null], s2: [null, null, null] }
+  ? {
+      s1: [
+        { voltage: raw`U_0=\frac{eB^2R^2}{2m}` },
+        { time: raw`t=\frac{2\pi m}{eB}` },
+        { area: raw`S=\frac{(19+4\sqrt{3})\pi+6\sqrt{3}}{12}R^2` },
+      ],
+      s2: [
+        { E: raw`E=\frac{3mv_0^2}{2qd},\quad -\hat y` },
+        { B1: raw`B_1=\frac{3mv_0}{4qd},\quad \otimes`, B2: raw`B_2=\frac{3mv_0}{2qd},\quad \otimes` },
+        {
+          position: raw`(x_{n},y_{n})=\left(\frac{\left(12n+4\right)d}{3},0\right),\quad n=1,2,\ldots`,
+          time: raw`t_{n}=\frac{\left[(6n-2)\pi+4n\right]d}{3v_0},\quad n=1,2,\ldots`,
+        },
+      ],
+    }
   : {
       js: [{ impulse: [4, 'N·s'] }, { minLength: [13 / 3, 'm'] }, { totalSlipTime: [4, 's'] }],
       slope: [
@@ -50,11 +63,17 @@ const rubric = unseen
         },
       ],
       hn: [null, null, null],
-      h1: [{ entrySpeed: raw`v_{\rm in}=\sqrt{\frac{2qEd}{m}}` }, null, null],
+      h1: [
+        { entrySpeed: raw`v_{\rm in}=\sqrt{\frac{2qEd}{m}}` },
+        { returnRatio: [Math.SQRT2 + 1, ''] },
+        { timeFactor: [16 + (9 - 4 * Math.SQRT2) * Math.PI, ''], cycles: [4, ''] },
+      ],
       h2: [
         { chargeSign: [-1, ''], specificCharge: raw`\frac{|q|}{m}=\frac{\sqrt{3}v_0}{BR}` },
         { voltage: raw`U_{ab}=\frac{BRv_0\sqrt{3}}{8}` },
-        null,
+        {
+          outerFields: raw`\frac{B_{\rm out}}B\in\left\{\frac{1}{4},\ \frac{\sqrt{3}}{12},\ \frac{1}{12}\right\}`,
+        },
       ],
       h3: [
         { speed: raw`v_A=\sqrt{v_0^2-2\left(1+k_1\right)gH}` },

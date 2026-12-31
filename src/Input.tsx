@@ -430,6 +430,16 @@ export function ProblemInput({ initial, json, status, load }: Props) {
                 >
                   综合推导例题
                 </button>
+                <button
+                  className="link"
+                  onClick={() =>
+                    changeText(
+                      '同心圆a、b半径依次为R和3R，圆心O，分出Ⅰ、Ⅱ、Ⅲ区。内区Ⅰ和外区Ⅲ均为垂直纸面向里的匀强磁场，内区磁感应强度为B。Ⅱ区有沿半径向外的辐向电场。带电粒子从P点沿半径方向以速度v₀射入Ⅰ区，从K点离开Ⅰ区，∠POK=72°，穿过Ⅱ区后进入Ⅲ区时速率v₀/2，不计重力。（1）求电性和比荷。（2）求电势差Uab。（3）第三次进入Ⅲ区前经过P点，求Ⅲ区磁感应强度。',
+                    )
+                  }
+                >
+                  跨区轨迹例题
+                </button>
                 <button className="link" onClick={() => changeText(demo)}>
                   平抛例题
                 </button>

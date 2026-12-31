@@ -1,0 +1,147 @@
+.orbit-view {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.orbit-view h3 svg {
+  color: #2358d8;
+}
+.orbit-view .ov-card {
+  border-radius: 13px;
+  border: 1px solid #dbe6f5;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+.orbit-view .ov-picker,
+.orbit-view .ov-name,
+.orbit-view .ov-data,
+.orbit-view .ov-key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 11px 13px;
+  gap: 7px;
+}
+.orbit-view .ov-name {
+  font-weight: 600;
+  color: #254582;
+}
+.orbit-view .ov-picker label {
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  gap: 6px;
+  min-height: 34px;
+  margin-left: auto;
+  color: #3d5475;
+}
+.orbit-view .ov-picker input {
+  margin: 0;
+  width: 16px;
+  height: 16px;
+  accent-color: #2358d8;
+}
+.orbit-view button {
+  min-height: 36px;
+  max-width: 100%;
+  border: 1px solid #dce5f4;
+  padding: 6px 11px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 550;
+  color: #365177;
+  background: #fff;
+}
+.orbit-view .ov-picker button span {
+  flex: 0 0 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.orbit-view button[aria-pressed='true'],
+.orbit-view button:not(:disabled):hover {
+  background: #edf4ff;
+  color: #194abd;
+  border-color: #a5c1f8;
+}
+.orbit-view button:disabled {
+  color: #889ab2;
+  background: #f5f8fc;
+  border-color: #edf1f7;
+}
+.orbit-view .ov-plot {
+  background: #f7faff;
+  border-block: 1px solid #e1eaf6;
+}
+.orbit-view .ov-plot svg {
+  display: block;
+}
+.orbit-view .ov-key {
+  font-size: 12px;
+  gap: 4px 14px;
+  color: #496182;
+  padding-block: 7px;
+}
+.orbit-view .ov-key > span:last-child {
+  margin-left: auto;
+}
+.orbit-view .ov-key span span {
+  display: inline-block;
+  width: 16px;
+  vertical-align: middle;
+  border-top: 2px dashed;
+  margin-right: 6px;
+}
+.orbit-view .ov-data {
+  justify-content: space-between;
+  color: #385177;
+  padding-bottom: 4px;
+}
+.orbit-view .ov-data strong {
+  color: #1f4176;
+}
+.orbit-view .ov-controls {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 6px 13px;
+}
+.orbit-view .ov-controls input[type='range'] {
+  width: 100%;
+  margin: 0;
+  height: 36px;
+  background: linear-gradient(#2358d8, #2358d8) left center / 0 5px no-repeat;
+  border-radius: 0;
+  position: relative;
+}
+.orbit-view .ov-controls input[type='range']::-webkit-slider-runnable-track {
+  height: 5px;
+  background: #e0e8f566;
+  border-radius: 5px;
+}
+.orbit-view .ov-controls input[type='range']::-webkit-slider-thumb {
+  margin-top: -7px;
+  width: 19px;
+  height: 19px;
+}
+.orbit-view .ov-controls input[type='range']::-moz-range-track {
+  background: #e0e8f566;
+  height: 5px;
+  border-radius: 5px;
+}
+.orbit-view .ov-hint {
+  padding: 3px 13px 11px;
+  color: #526987;
+  font-size: 12px;
+  line-height: 1.65;
+}
+@media (max-width: 480px) {
+  .orbit-view .ov-controls {
+    padding-inline: 8px;
+    gap: 7px;
+  }
+  .orbit-view button {
+    padding-inline: 8px;
+    min-height: 40px;
+  }
+}

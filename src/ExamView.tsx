@@ -1,3 +1,4 @@
+import { OrbitView } from './OrbitView'
 import { useState, useRef, useLayoutEffect } from 'react'
 import { ArrowLeft, CircleCheck, BookOpen, ChartNoAxesCombined } from 'lucide-react'
 import katex from 'katex'
@@ -69,6 +70,7 @@ export function ExamView({ report: r, text, edit }: { report: ExamReport; text: 
               </div>
             ))}
           </div>
+          {r.diagram && <OrbitView diagram={r.diagram} />}
           <h3>推导过程</h3>
           {r.steps.map((s, i) => (
             <section className="exam-step" key={i}>
