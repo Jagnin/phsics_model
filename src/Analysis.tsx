@@ -19,6 +19,7 @@ import { contactIndex } from './scene/spatial'
 import { fmt, nearest } from './core/solve'
 import { quantities, schemas } from './core/validate'
 import type { Scene, Solution } from './core/types'
+import { FemLive, FemSummary, compact } from './FemInspector'
 
 function Formula({ src }: { src: string }) {
   const html = useMemo(
@@ -83,7 +84,7 @@ export default function Analysis({ scene, result, edit, index, seek }: Props) {
     } else target.scrollIntoView({ block: 'center' })
   }
   const reading = (x: number, digits = 3) =>
-    spatial && x !== 0 && Math.abs(x) < 1e-12 ? '≈0' : fmt(x, digits)
+    scene.domain === 'fem' ? compact(x) : spatial && x !== 0 && Math.abs(x) < 1e-12 ? '≈0' : fmt(x, digits)
   const showSpin = spatial || (scene.domain === 'mechanism' && scene.bodies.some((p) => p.shape || p.inertia))
   const tuple = (v: number[]) => '(' + v.map((x) => fmt(x, 5)).join(', ') + ')'
   const stage = phase === undefined ? undefined : result.stages?.[phase]
@@ -139,7 +140,8 @@ export default function Analysis({ scene, result, edit, index, seek }: Props) {
         </button>
       </div>
       <div className="analysis-body">
-        {stage && tab !== '数据图表' && (
+        {scene.fem && frame?.fem && tab !== '数据图表' && <FemLive frame={frame} model={scene.fem} />}
+        {!scene.fem && stage && tab !== '数据图表' && (
           <div className="phase-data">
             <strong>
               {spatial && tab === '分步解析' && (
@@ -186,10 +188,26 @@ export default function Analysis({ scene, result, edit, index, seek }: Props) {
               <div className="contact-live">
                 {scene.ropes?.map((r, i) => (
                   <div key={r.id}>
-                    <b>{r.id} · 轻绳</b>
+                    <b>
+                      {r.id} · {r.k ? '弹性绳' : '轻绳'}
+                    </b>
                     <span>
                       张力 {reading(frame.values['tension' + (i + 1)])} N · 余长{' '}
                       {reading(frame.values['slack' + (i + 1)])} m
+                      {r.k && (
+                        <>
+                          {' '}
+                          · 伸长 {reading(frame.values['stretch' + (i + 1)])} m · 储能{' '}
+                          {reading(frame.values['ropeU' + (i + 1)])} J
+                        </>
+                      )}
+                      {r.points.some((p) => p.radius) && (
+                        <>
+                          {' '}
+                          · 包角 {reading((frame.values['wrap' + (i + 1)] * 180) / Math.PI, 2)}° · 路长{' '}
+                          {reading(frame.values['path' + (i + 1)], 5)} m
+                        </>
+                      )}
                     </span>
                   </div>
                 ))}
@@ -272,7 +290,11 @@ export default function Analysis({ scene, result, edit, index, seek }: Props) {
                     <span className="number">{n + 1}</span>
                     <strong>{step.title}</strong>
                     {live && step.time !== undefined && (
-                      <small title="跳转到对应时刻">{fmt(step.time, preciseTime ? 5 : 3)} s</small>
+                      <small title="跳转到对应时刻">
+                        {step.time > 0 && step.time < 0.0001
+                          ? fmt(step.time * 1e6, 4) + ' μs'
+                          : fmt(step.time, preciseTime ? 5 : 3) + ' s'}
+                      </small>
                     )}
                   </button>
                   <p>{step.text}</p>
@@ -295,7 +317,8 @@ export default function Analysis({ scene, result, edit, index, seek }: Props) {
               <p className="explain">所求相关量 · {requested.map((m) => m.label).join('、')}</p>
             )}
             <Conditions item={scene} />
-            {stage && (
+            {scene.fem && <FemSummary model={scene.fem} />}
+            {!scene.fem && stage && (
               <p className="explain">
                 {spatial
                   ? '世界坐标采用右手系，+y 向上。以下显示初态和本段载荷，四元数按 x、y、z、w 排列。'
@@ -402,12 +425,21 @@ export default function Analysis({ scene, result, edit, index, seek }: Props) {
             {scene.ropes?.map((r) => (
               <div className="object" key={r.id}>
                 <h4>
-                  {r.id} · 轻绳 {r.length} m
+                  {r.id} · {r.k ? '弹性绳原长' : '轻绳'} {r.length} m {r.k && ' · ' + r.k + ' N/m'}
                 </h4>
                 <p className="explain">
                   {r.points
-                    .map((p) =>
-                      p.body ? p.body + ' ' + tuple(p.local ?? [0, 0, 0]) : '固定 ' + tuple(p.anchor!),
+                    .map(
+                      (p) =>
+                        (p.body ? p.body + ' ' + tuple(p.local ?? [0, 0, 0]) : '固定 ' + tuple(p.anchor!)) +
+                        (p.radius
+                          ? ' 半径 ' +
+                            p.radius +
+                            ' m · 轴 ' +
+                            tuple(p.axis!) +
+                            ' ' +
+                            (p.sense === 1 ? '正绕' : '反绕')
+                          : ''),
                     )
                     .join(' → ')}
                 </p>
@@ -490,7 +522,7 @@ export default function Analysis({ scene, result, edit, index, seek }: Props) {
                 <Conditions item={c} />
               </div>
             ))}
-            {live && (
+            {live && !scene.fem && (
               <p className="explain">
                 {spatial
                   ? '姿态和轨迹读取当前空间解。投影用不同颜色区分矢量，箭头长度仅供辨认。'
@@ -522,31 +554,32 @@ export default function Analysis({ scene, result, edit, index, seek }: Props) {
                       {seriesName(m, result, frame.phase)} <i>{m.symbol}</i>
                     </span>
                     <b>
-                      {fmt(frame.values[m.key], 5)} {m.unit}
+                      {reading(frame.values[m.key], 5)} {m.unit}
                     </b>
                   </div>
                 ))}
-                {frame.bodies.map((b) => (
-                  <div key={b.id}>
-                    <h4>
-                      {b.id} · 坐标与矢量分量 {spatial ? '(x, y, z)' : '(x, y)'}
-                    </h4>
-                    {[
-                      ['位置', b.x, b.y, 'm', b.z],
-                      ['速度', b.vx, b.vy, 'm/s', b.vz],
-                      ...(scene.domain === 'collision' ? [] : [['加速度', b.ax, b.ay, 'm/s²', b.az]]),
-                      ...b.forces.map((f) => [f.label, f.fx, f.fy, 'N', f.fz]),
-                    ].map(([name, x, y, unit, z], i) => (
-                      <div className="metric" key={i}>
-                        <span>{name}</span>
-                        <b>
-                          ({fmt(Number(x))}, {fmt(Number(y))}
-                          {spatial ? ', ' + fmt(Number(z)) : ''}) {unit}
-                        </b>
-                      </div>
-                    ))}
-                  </div>
-                ))}
+                {!scene.fem &&
+                  frame.bodies.map((b) => (
+                    <div key={b.id}>
+                      <h4>
+                        {b.id} · 坐标与矢量分量 {spatial ? '(x, y, z)' : '(x, y)'}
+                      </h4>
+                      {[
+                        ['位置', b.x, b.y, 'm', b.z],
+                        ['速度', b.vx, b.vy, 'm/s', b.vz],
+                        ...(scene.domain === 'collision' ? [] : [['加速度', b.ax, b.ay, 'm/s²', b.az]]),
+                        ...b.forces.map((f) => [f.label, f.fx, f.fy, 'N', f.fz]),
+                      ].map(([name, x, y, unit, z], i) => (
+                        <div className="metric" key={i}>
+                          <span>{name}</span>
+                          <b>
+                            ({fmt(Number(x))}, {fmt(Number(y))}
+                            {spatial ? ', ' + fmt(Number(z)) : ''}) {unit}
+                          </b>
+                        </div>
+                      ))}
+                    </div>
+                  ))}
               </>
             )}
             {results}

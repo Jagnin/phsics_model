@@ -51,6 +51,87 @@ const ranges: Record<string, [number, number, number]> = {
 }
 export function fields(scene: Scene, base: Scene) {
   const list: Field[] = []
+  if (scene.domain === 'fem') {
+    const f = scene.fem!,
+      ref = base.fem!
+    const add = (
+      path: string,
+      label: string,
+      symbol: string,
+      unit: string,
+      n: number,
+      original: number,
+      factor = 1,
+      signed = false,
+    ) => {
+      const magnitude = Math.abs(original / factor) || 1
+      const step = 10 ** Math.floor(Math.log10(magnitude) - 2)
+      list.push({
+        path: 'fem.' + path,
+        label,
+        symbol,
+        unit,
+        value: n / factor,
+        factor,
+        min: signed ? -2 * magnitude : 0,
+        max: 2 * magnitude,
+        step,
+      })
+    }
+    f.history.forEach((p, i) => {
+      if (i)
+        add(
+          'history.' + i + '.factor',
+          p.t + ' s · 加载系数',
+          'λ',
+          '',
+          p.factor,
+          ref.history[i].factor,
+          1,
+          true,
+        )
+    })
+    f.materials.forEach((m, i) => {
+      for (const k of ['young', 'yield', 'hardening', 'poisson'] as const) {
+        if (m[k] === undefined) continue
+        const [label, symbol] = quantities[k]
+        add(
+          'materials.' + i + '.' + k,
+          m.id + ' · ' + label,
+          symbol,
+          k === 'poisson' ? '' : k === 'yield' ? 'MPa' : 'GPa',
+          m[k]!,
+          ref.materials[i][k]!,
+          k === 'poisson' ? 1 : k === 'yield' ? 1e6 : 1e9,
+        )
+        const field = list.at(-1)!
+        if (k === 'poisson') Object.assign(field, { min: -0.95, max: 0.49, step: 0.01 })
+        else if (k !== 'hardening') field.min = field.step
+      }
+    })
+    for (const name of ['loads', 'tractions', 'constraints'] as const) {
+      const key = name === 'loads' ? 'force' : name === 'tractions' ? 'traction' : 'displacement'
+      const label = name === 'loads' ? '节点力' : name === 'tractions' ? '面牵引' : '指定位移'
+      f[name]?.forEach((p, i) => {
+        const v = (p as unknown as Record<string, number[]>)[key],
+          initial = (ref[name]![i] as unknown as Record<string, number[]>)[key]
+        v?.forEach((n, k) => {
+          if (initial[k] === 0 && key === 'displacement') return
+          add(
+            name + '.' + i + '.' + key + '.' + k,
+            label + (i + 1) + ' · ' + 'XYZ'[k],
+            quantities[key][1],
+            name === 'loads' ? 'N' : name === 'tractions' ? 'MPa' : 'mm',
+            n,
+            initial[k],
+            name === 'loads' ? 1 : name === 'tractions' ? 1e6 : 0.001,
+            true,
+          )
+        })
+      })
+    }
+    return list
+  }
   function read(item: object, initial: object, prefix: string, tag: string) {
     const original = initial as Record<string, number>
     for (const [key, raw] of Object.entries(item)) {
@@ -102,7 +183,8 @@ export function fields(scene: Scene, base: Scene) {
       if (key === 'spin' && 'rolling' in item && item.rolling) continue
       let [label, symbol, unit] = q
       if (key === 'stiffness' && 'law' in item && item.law === 'hertz') unit = 'N/m¹·⁵'
-      if (key === 'length' && prefix.startsWith('ropes.')) label = '绳长'
+      if (key === 'length' && prefix.startsWith('ropes.')) label = 'k' in item ? '绳原长' : '绳长'
+      if (key === 'k' && prefix.startsWith('ropes.')) label = '绳劲度系数'
       if (scene.domain === 'spatial' && key === 'height') label = '圆柱高度'
       if (key === 'angle') label = rail ? '斜面倾角' : scene.domain === 'optics' ? '入射角' : '发射角'
       if (key === 'angle' && prefix.startsWith('events.')) label = '转轨角度'
@@ -125,6 +207,10 @@ export function fields(scene: Scene, base: Scene) {
       if (key === 'angle' && !rail && scene.domain !== 'optics') min = -90
       if (scene.domain === 'spatial' && key === 'gravity') min = 0
       if (['stiffness', 'maxCompression'].includes(key)) min = step
+      if (key === 'k' && prefix.startsWith('ropes.')) {
+        min = Math.min(step, start / 10)
+        max = Math.max(200, start * 2)
+      }
       if (key === 'thickness') {
         min = Math.max(1e-5, step)
         max = Math.min(100, max)
@@ -228,7 +314,18 @@ export function fields(scene: Scene, base: Scene) {
       read(p, base.pairs![i], path, label)
       if (p.material) read(p.material, base.pairs![i].material!, path + 'material.', label)
     })
-    scene.ropes?.forEach((r, i) => read(r, base.ropes![i], 'ropes.' + i + '.', r.id + ' · '))
+    scene.ropes?.forEach((r, i) => {
+      read(r, base.ropes![i], 'ropes.' + i + '.', r.id + ' · ')
+      r.points.forEach((p, j) => {
+        if (p.radius !== undefined)
+          read(
+            { radius: p.radius },
+            base.ropes![i].points[j],
+            'ropes.' + i + '.points.' + j + '.',
+            r.id + ' · 槽轮 ' + (j + 1) + ' ',
+          )
+      })
+    })
     scene.surfaces?.forEach((s, i) => read(s, base.surfaces![i], 'surfaces.' + i + '.', s.id + ' · '))
     scene.springs?.forEach((s, i) => read(s, base.springs![i], 'springs.' + i + '.', s.id + ' · '))
     scene.actuations?.forEach((a, i) => read(a, base.actuations![i], 'actuations.' + i + '.', a.id + ' · '))

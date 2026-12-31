@@ -52,7 +52,13 @@ export function Graph({
       single: segment.length === 1,
     }))
     const ticks = [0, 0.25, 0.5, 0.75, 1]
-    const lines = ticks.map((f) => ({ y: oy + f * h, value: fmt(max - (max - min) * f, 2) }))
+    const tick = (v: number) =>
+      frames[0].fem
+        ? Math.abs(v) >= 1e5 || (v !== 0 && Math.abs(v) < 1e-3)
+          ? v.toExponential(2).replace('e+', 'e')
+          : Number(v.toPrecision(3)).toString()
+        : fmt(v, 2)
+    const lines = ticks.map((f) => ({ y: oy + f * h, value: tick(max - (max - min) * f) }))
     const labels = ticks.map((f) => ({ x: ox + f * w, value: fmt(end * f, 2) }))
     const marks =
       result.stages?.slice(1).map((stage) => ({ x: X(stage.start), label: stage.label, t: stage.start })) ??

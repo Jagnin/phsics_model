@@ -393,3 +393,22 @@ export function polyDistance(h: Hull, p: V, v: V): Distance3 {
   }
   return best!
 }
+
+/** A nearby prism can conceal the side of its neighbour, particularly
+ * at seams between coplanar triangles. Retain distinct local minima of
+ * the union, not one normal per prism containing the projected point. */
+export function panelDistance(mesh: MeshShape, h: Hull, p: V, v: V) {
+  const result = polyDistance(h, p, v)
+  const { gap, n } = result
+  if (gap > 0 && mesh.parts.length > 1) {
+    const foot = p.clone().addScaledVector(n, -gap)
+    const eps = 2e-10
+    for (const k of nearby(mesh, (b) => b.distanceToPoint(foot) <= eps)) {
+      const other = mesh.parts[k]
+      if (other === h) continue
+      if (other.faces.some((f) => f.n.dot(sub(foot, other.points[f.ids[0]])) > eps)) continue
+      if (other.points.some((x) => n.dot(sub(x, foot)) > eps)) return { ...result, local: false }
+    }
+  }
+  return { ...result, local: true }
+}

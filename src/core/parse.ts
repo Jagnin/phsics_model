@@ -3,11 +3,14 @@ import { validate } from './validate'
 import { extract } from './parseQuantities'
 import { asScene } from './parseScene'
 import { checkMotionQuestion } from './parseChecks'
+import { parseFem } from './parseFem'
 import { isSpatialText, parseSpatial } from './parseSpatial'
 
 export function parseOffline(text: string): Scene {
   const question = text.trim()
   if (!question || question.length > 4000) throw new Error('请输入一段 4000 字以内、包含数值和单位的物理题。')
+  const fem = parseFem(question)
+  if (fem) return validate(fem)
   if (isSpatialText(question)) return validate(parseSpatial(question))
   const { input, quantities } = extract(question)
   const scene = validate(asScene(question, input, quantities))

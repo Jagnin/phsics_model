@@ -1,5 +1,6 @@
 import { bodyQdot, Space, sleep3, touch3, type Dynamics3 } from './spatialForces'
 import { geometry3, geometryCCD, type Phase3 } from './spatialGeometry'
+import type { AccelerationSample } from './meshSweep'
 import { guard } from './modBase'
 import { checkDepth, compressionStep, tangentialSpin, deform } from './compliance'
 
@@ -7,12 +8,16 @@ export function integrate3(world: Space, z: Phase3, initial: Dynamics3, limit: n
   const mode = initial.mode
   const staticSites = initial.support.flatMap((s, i) => (s.mode === 'roll' || s.mode === 'stick' ? [i] : []))
   let brokeStatic = false
+  // Acceleration samples bound the swept geometry over this RK trial.
+  let recording: AccelerationSample[] | undefined
+  let motionStages: AccelerationSample[] = []
   function checkStatic(d: Dynamics3) {
     if (staticSites.some((i) => d.support[i].mode === 'slide' && d.support[i].normal > 1e-9))
       brokeStatic = true
   }
   function slope(s: Phase3, d = world.evaluate(s, mode)) {
     checkStatic(d)
+    recording?.push({ a: d.a, al: d.al })
     return {
       b: s.b.map((b, i) => ({ p: b.v, v: d.a[i], q: bodyQdot(d.w[i], b.q), L: d.tau[i] })),
       work: d.power,
@@ -58,6 +63,8 @@ export function integrate3(world: Space, z: Phase3, initial: Dynamics3, limit: n
   for (const c of initial.support) if (c.c.pair.material) dt = Math.min(dt, compressionStep(world, z, c.c))
   const constrained = initial.rig.joints.length || initial.rig.ropes.length
   if (constrained) dt = Math.min(dt, 1 / 180)
+  for (const r of initial.rig.ropes)
+    if (r.route?.path.arcs.length) dt = Math.min(dt, 0.04 / Math.max(1, r.route.turnRate))
   function drifted(end: Phase3) {
     // On a held row the exact drift obeys (D+15)²g=0. Compare the
     // RK trial to that evolution instead of firing an artificial impulse.
@@ -73,6 +80,7 @@ export function integrate3(world: Space, z: Phase3, initial: Dynamics3, limit: n
     if (final.joints.some((b, i) => bad(initial.rig.joints[i], b))) return true
     return final.ropes.some(
       (b, i) =>
+        !b.route?.k &&
         initial.ropeForce[i] > 1e-7 &&
         bad(initial.rig.ropes[i], b) &&
         world.evaluate(end, mode).ropeForce[i] > 1e-7,
@@ -116,7 +124,10 @@ export function integrate3(world: Space, z: Phase3, initial: Dynamics3, limit: n
   )
   for (;;) {
     brokeStatic = false
+    recording = [{ a: initial.a, al: initial.al }]
     end = at(dt)
+    motionStages = recording
+    recording = undefined
     // At lift-off the support normal may switch from the platform to
     // the moving face within an RK stage. Resolve the onset of pivoting
     // until the new edge's normal speed is below the impact tolerance.
@@ -149,11 +160,23 @@ export function integrate3(world: Space, z: Phase3, initial: Dynamics3, limit: n
     }
     return hi
   }
+  const sweepStates = new Map<number, Phase3>()
+  const sweepAt = (t: number) => {
+    const known = sweepStates.get(t)
+    if (known) return known
+    guard(sweepStates.size < 4096, '单步扫掠轨迹过于复杂，请降低转速或简化接触面。')
+    const s = at(t)
+    sweepStates.set(t, s)
+    return s
+  }
   initial.contacts.forEach((c, k) => {
     const r = last[k]
     const mesh = world.sites[k]
     if (mesh.ccd) {
-      const t = geometryCCD(mesh, z, end, at, (s) => world.spin(s), dt)
+      const held = initial.support.some(
+        (l) => l.normal > 1e-8 && (mesh.group ? l.c.group === mesh.group : l.site === k),
+      )
+      const t = geometryCCD(mesh, z, end, sweepAt, (s) => world.spin(s), dt, { stages: motionStages, held })
       if (t !== undefined) next = Math.min(next, t)
     }
     if (c.pair.material && initial.mode.some((m) => m.site === k)) {
@@ -191,6 +214,25 @@ export function integrate3(world: Space, z: Phase3, initial: Dynamics3, limit: n
     const final = world.rig(end)
     for (const rope of initial.rig.ropes) {
       const i = rope.index
+      const finish = final.ropes[i]
+      if (rope.route?.path.arcs.length) {
+        const arcs = finish.route!.path.arcs
+        guard(
+          rope.route.path.arcs.every((a, k) => Math.abs(a.angle - arcs[k].angle) < Math.PI),
+          rope.name + ' 的绕向改变或路径变化过快，当前不能可靠维持接触分支。',
+        )
+      }
+      if (rope.route?.k) {
+        // T is continuous but its slope changes at the rest length. Land
+        // exactly on both loading and unloading, without any velocity jump.
+        const sign = Math.sign(rope.gap)
+        if (Math.abs(rope.gap) > 1e-11 && finish.gap * sign <= 0)
+          next = Math.min(
+            next,
+            root((s) => sign * world.rig(s).ropes[i].gap),
+          )
+        continue
+      }
       if (mode.taut?.includes(i)) {
         if (initial.ropeForce[i] > 1e-7) {
           endHeld ??= world.evaluate(end, mode)

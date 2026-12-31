@@ -402,7 +402,7 @@ test('解除网格载体及改为普通曲面时清理引用，主惯量可恢�
   })
 })
 
-test('手机设置网格板厚，过滤同载体和有厚度的第二方，保留碰撞设置', async ({ page: p }) => {
+test('手机设置双侧网格板厚，允许固定厚板，过滤同载体并核对提前接触', async ({ page: p }) => {
   await p.setViewportSize({ width: 360, height: 780 })
   await start(p)
   await button(p, '接触对').click()
@@ -410,7 +410,7 @@ test('手机设置网格板厚，过滤同载体和有厚度的第二方，保�
   await button(p, '曲面').click()
   await editor(p).getByTitle('编辑曲面 地面').click()
   await editor(p).getByLabel('曲面类型').selectOption('mesh')
-  await expect(input(p, '网格板厚 (m)')).toHaveCount(0)
+  await input(p, '网格板厚 (m)').fill('0.08')
   await button(p, '保存曲面').click()
   for (const name of ['同体板', '入射板']) {
     await button(p, '添加曲面').click()
@@ -449,7 +449,7 @@ test('手机设置网格板厚，过滤同载体和有厚度的第二方，保�
   const s = await inspect(p)
   expect(s.pairs).toEqual([{ a: '落板', b: '地面', mu: 0, restitution: 0.75 }])
   expect(s.surfaces![2]).toMatchObject({ id: '落板', body: 'A', kind: 'mesh', thickness: 0.1 })
-  expect(s.surfaces![0].thickness).toBeUndefined()
+  expect(s.surfaces![0].thickness).toBe(0.08)
   await editor(p).getByTitle('编辑曲面 落板').click()
   await input(p, '网格板厚 (m)').fill('')
   await button(p, '保存曲面').click()
@@ -461,7 +461,7 @@ test('手机设置网格板厚，过滤同载体和有厚度的第二方，保�
   await expect(editor(p).getByRole('alert')).toContainText('同一载体')
   await input(p, '网格板厚 (m)').fill('1')
   await button(p, '保存曲面').click()
-  await expect(editor(p).getByRole('alert')).toContainText('不能作为第二方')
+  await expect(editor(p).getByRole('alert')).toContainText('同一载体')
   await editor(p).getByRole('button', { name: '取消', exact: true }).click()
   await editor(p).getByTitle('删除曲面 同体板').click()
   await button(p, '物体').click()
@@ -474,6 +474,6 @@ test('手机设置网格板厚，过滤同载体和有厚度的第二方，保�
   for (const key of ['at.impact1', 'vy']) await editor(p).getByLabel('添加所求量').selectOption(key)
   await button(p, '保存观察设置').click()
   await confirm(p)
-  await expect(p.locator('.results')).toContainText('0.2 s')
+  await expect(p.locator('.results')).toContainText('0.16 s')
   await expect(p.locator('.results')).toContainText('0.75 m/s')
 })

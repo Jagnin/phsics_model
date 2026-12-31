@@ -39,6 +39,7 @@ export class Space {
   readonly frequency: number
   readonly ids: Map<string, number>
   maxRigError = 0
+  maxRopeError = 0
   maxCompression = 0
   lastRopeImpulse = new Map<number, number>()
   loss = 0
@@ -70,6 +71,22 @@ export class Space {
           k += l.k * (1 / this.m[i] + vec(local).lengthSq() / Math.min(...xyz(this.I[i])))
         }
     }
+    // Every incident segment contributes at most one unit of force. The
+    // change of wrap cancels the torque of the two tangent forces at a wheel.
+    for (const r of scene.ropes ?? [])
+      if (r.k) {
+        const extent = this.body.map(() => ({ force: 0, moment: 0 }))
+        r.points.forEach((p, i) => {
+          if (!p.body) return
+          const e = extent[this.ids.get(p.body)!],
+            count = i && i + 1 < r.points.length ? 2 : 1
+          e.force += count
+          e.moment += count * vec(p.local).length()
+        })
+        extent.forEach((e, i) => {
+          k += r.k! * (e.force ** 2 / this.m[i] + e.moment ** 2 / Math.min(...xyz(this.I[i])))
+        })
+      }
     this.frequency = Math.sqrt(k)
   }
   inverse(z: Phase3, i: number, x: V) {
@@ -87,7 +104,7 @@ export class Space {
   closing(z: Phase3) {
     const rig = this.rig(z)
     return (
-      rig.ropes.some((r) => r.gap <= touch3 && r.speed < -sleep3) ||
+      rig.ropes.some((r) => !r.route?.k && r.gap <= touch3 && r.speed < -sleep3) ||
       rig.joints.some((r) => Math.abs(r.speed) > sleep3) ||
       this.contacts(z).some((c) => !c.pair.material && c.gap <= touch3 && c.vn < -sleep3)
     )
@@ -103,7 +120,7 @@ export class Space {
       joints: rig.joints,
       ropes: hold?.taut
         ? hold.taut.map((i) => rig.ropes[i])
-        : rig.ropes.filter((r) => r.gap <= touch3 && Math.abs(r.speed) <= sleep3),
+        : rig.ropes.filter((r) => !r.route?.k && r.gap <= touch3 && Math.abs(r.speed) <= sleep3),
     }
     const mode: Modes =
       hold ??
@@ -169,6 +186,15 @@ export class Space {
         apply(j, f.clone().negate(), 'Fₛ', rb)
         return { ext, T }
       }) ?? []
+    let Urope = 0
+    const ropeForce = rig.ropes.map((r) => {
+      const k = r.route?.k
+      if (!k || r.gap >= 0) return 0
+      const T = -k * r.gap
+      Urope -= 0.5 * T * r.gap
+      for (const e of r.row) apply(e.index, e.d.clone().multiplyScalar(T), 'T', e.arm)
+      return T
+    })
     const alpha = () => tau.map((t, i) => this.inverse(z, i, t.clone().sub(cross(w[i], z.b[i].L))))
     const patches = mode.map((m) => contacts[m.site])
     let Uc = 0,
@@ -226,7 +252,6 @@ export class Space {
       selected,
       links.map((r) => rigDemand(r, a, this.m, freeAlpha)),
     )
-    const ropeForce = rig.ropes.map(() => 0)
     const jointForce = this.scene.joints?.map(() => new V()) ?? [],
       jointMoment = jointForce.map(() => new V())
     links.forEach((r, k) => {
@@ -285,7 +310,8 @@ export class Space {
       K,
       U,
       Us,
-      energy: K + U + Us + Uc,
+      energy: K + U + Us + Uc + Urope,
+      Urope,
       Uc,
       materialRate,
       rollingRate,
@@ -314,7 +340,7 @@ export class Space {
   impact(z: Phase3) {
     const involved = this.contacts(z).filter((c) => !c.pair.material && c.gap <= touch3)
     const rig = this.rig(z)
-    rig.ropes = rig.ropes.filter((r) => r.gap <= touch3)
+    rig.ropes = rig.ropes.filter((r) => !r.route?.k && r.gap <= touch3)
     if (
       !involved.some((c) => c.vn < -sleep3) &&
       !rig.ropes.some((r) => r.speed < -sleep3) &&

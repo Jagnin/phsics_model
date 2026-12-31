@@ -8,7 +8,15 @@ import { spatialReport } from './spatialReport'
 const active = (d: Dynamics3) => d.support.filter((l) => !l.c.pair.material && l.normal > 1e-9)
 const soft = (d: Dynamics3) => d.support.filter((l) => l.c.pair.material)
 const pressed = (d: Dynamics3) => soft(d).filter((l) => l.c.vn < -1e-9)
-const taut = (d: Dynamics3) => d.ropeForce.flatMap((x, i) => (x > 1e-8 ? [i] : []))
+const taut = (d: Dynamics3) =>
+  d.ropeForce.flatMap((x, i) => {
+    const row = d.rig.ropes[i]
+    if (!row.route?.k) return x > 1e-8 ? [i] : []
+    if (Math.abs(row.gap) > 1e-11) return row.gap < 0 ? [i] : []
+    if (Math.abs(row.speed) > 1e-9) return row.speed < 0 ? [i] : []
+    const rate = row.row.reduce((a, t) => a + t.d.dot(d.a[t.index]) + t.t.dot(d.al[t.index]), row.bias)
+    return rate < -1e-8 ? [i] : []
+  })
 // Clipping a moving face can renumber every point on the same support
 // edge. A permutation alone must not generate a take-off or landing.
 const signature = (d: Dynamics3) =>
@@ -82,7 +90,9 @@ export function solveSpatial(scene: Scene) {
       const names = [...new Set([...onset, ...snapped])].map((i) => scene.ropes![i].id)
       ids.push('tight' + ++tauten)
       titles.push(names.join('、') + ' 绷紧')
-      details.push('对各段长度求和，计入每个移动导向点对两侧绳段的影响。')
+      details.push('对各直线段与轮上圆弧的长度求和，计入每个移动导向点对两侧绳段的影响。')
+      if (onset.some((i) => scene.ropes![i].k))
+        details.push('弹性绳开始受拉后，张力随伸长量增加，不产生瞬间的绷紧冲量。')
       for (const i of snapped)
         details.push(
           scene.ropes![i].id +
@@ -223,7 +233,10 @@ export function solveSpatial(scene: Scene) {
   for (let n = 0; t < horizon; n++) {
     guard(n < 25000 && frames.length < 5000, '空间运动变化过快或时间过长，请缩短观察时间。')
     const limit = Math.min(horizon, changes[0]?.time ?? Infinity)
-    const r = integrate3(world, z, d, limit - t)
+    // Preserve fast experiments on the playback timeline. Collision
+    // times remain localized by the solver inside each integration step.
+    const cadence = Math.min(1 / 90, horizon / 96)
+    const r = integrate3(world, z, d, Math.min(limit - t, 2 * cadence))
     const prev = d,
       last = frames.at(-1)!,
       phase = stages.length - 1
@@ -250,8 +263,8 @@ export function solveSpatial(scene: Scene) {
       if (!potential) leftSide()
       open(d, hit, actions, prev, before)
     }
-    const sampleGap = soft(d).length ? Math.min(1 / 90, r.dt * 5) : 1 / 90
-    if (changed || t - last.t >= sampleGap || t === horizon)
+    const sampleGap = soft(d).length || scene.ropes?.some((r) => r.k) ? Math.min(1 / 90, r.dt * 5) : 1 / 90
+    if (changed || t - last.t >= Math.min(cadence, sampleGap) || t === horizon)
       frames.push(snapshot3(world, z, d, t, stages.length - 1, hit))
   }
   stages.at(-1)!.end = t

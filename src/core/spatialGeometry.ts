@@ -3,8 +3,21 @@ import { guard } from './modBase'
 import type { XYZ, Body, Scene, Surface, Probe, Pair3 } from './types'
 import { moments, probes, solidTarget } from './spatialSchema'
 import { convexShape, staticMesh, panelMesh, polyDistance, polygonDistance, type Hull } from './meshShape'
-import { groupSites, meshContact, type ContactGroup } from './meshContact'
-export { geometryCCD } from './meshContact'
+import {
+  groupSites,
+  meshContact,
+  geometryCCD as meshCCD,
+  linearImpact,
+  type ContactGroup,
+} from './meshContact'
+import {
+  compressing,
+  highSupport,
+  intervalImpact,
+  motionEnvelope,
+  type SweepEstimate,
+  type MotionSample,
+} from './meshSweep'
 
 export const vec = (p?: XYZ) => (p ? new V(...p) : new V())
 export const xyz = (v: V): XYZ => [v.x, v.y, v.z]
@@ -43,7 +56,7 @@ export function makeSites(s: Scene) {
       B = s.bodies[j],
       surface = j < 0 ? s.surfaces!.find((r) => r.id === pair.b) : undefined
     if (surface?.kind === 'mesh' || (B && solidTarget(A) && solidTarget(B))) {
-      const mesh = surface ? staticMesh(surface) : undefined
+      const mesh = surface ? (surface.thickness ? panelMesh(surface) : staticMesh(surface)) : undefined
       const hull = !panel && solidTarget(A) ? convexShape(A) : undefined
       const other = B ? convexShape(B) : undefined
       const ends: Probe[] = hull || panel ? [{ local: [0, 0, 0], radius: 0 }] : probes(A)
@@ -66,7 +79,8 @@ export function makeSites(s: Scene) {
       const reverse = solidTarget(s.bodies[i])
       const body = s.bodies[reverse ? i : j]
       const target = { body, reverse, hull: body.solid === 'polyhedron' ? convexShape(body) : undefined }
-      for (const pa of probes(s.bodies[reverse ? j : i])) out.push({ index, pair, i, j, pa, target })
+      for (const pa of probes(s.bodies[reverse ? j : i]))
+        out.push({ index, pair, i, j, pa, target, ccd: true })
       return
     }
     for (const pa of probes(s.bodies[i])) {
@@ -75,9 +89,18 @@ export function makeSites(s: Scene) {
         out.push({
           ...data,
           surface: s.surfaces!.find((r) => r.id === pair.b),
+          ccd:
+            pa.local.some(Boolean) &&
+            surface &&
+            !surface.inside &&
+            ['plane', 'sphere', 'cylinder'].includes(surface.kind)
+              ? true
+              : undefined,
           rim: s.bodies[i].solid === 'cylinder' && !s.bodies[i].probes ? s.bodies[i].radius : undefined,
         })
-      else for (const pb of probes(s.bodies[j])) out.push({ ...data, pb })
+      else
+        for (const pb of probes(s.bodies[j]))
+          out.push({ ...data, pb, ccd: pa.local.some(Boolean) || pb.local.some(Boolean) ? true : undefined })
     }
   })
   return out
@@ -96,6 +119,10 @@ function radial(d: V, v: V, sign: number, R: number) {
  * For an attached mesh p and v are in the mesh carrier's coordinates. */
 export function surfaceDistance(s: Surface, p: V, v: V) {
   if (s.kind === 'mesh') {
+    if (s.thickness)
+      return panelMesh(s)
+        .parts.map((h) => polyDistance(h, p, v))
+        .reduce((a, b) => (a.gap < b.gap ? a : b))
     const hits = staticMesh(s).parts.map((h) => polygonDistance(h, h.faces[0], p, v))
     return hits.reduce((a, b) => (a.gap < b.gap ? a : b))
   }
@@ -297,3 +324,62 @@ export function geometry3(site: PairSite, z: Phase3, w: V[]) {
   return { ...site, ra, rb, bias, point, gap: gap - pa.radius, n, nd, u, vn, vt, axes: tangentAxes(n) }
 }
 export type Patch3 = ReturnType<typeof geometry3>
+
+// Use the same interval test for rotating probes and finite curved
+// solids. The support of a sphere does not depend on its orientation,
+// so only the distance of a probe's centre from its parent COM matters.
+export function geometryCCD(
+  site: PairSite,
+  start: Phase3,
+  end: Phase3,
+  at: (t: number) => Phase3,
+  spin: (s: Phase3) => V[],
+  dt: number,
+  estimate?: SweepEstimate,
+) {
+  if (site.group) return meshCCD(site, start, end, at, spin, dt, estimate)
+  const { i, j, pa, pb, target, surface, rim } = site
+  const ball = target?.reverse ? j : i,
+    body = target?.reverse ? i : j
+  const w0 = spin(start),
+    w1 = spin(end)
+  const probeRadius = vec(pa.local).length() + (rim ?? 0)
+  const solidRadius = target
+    ? (target.hull?.radius ??
+      (target.body.size
+        ? vec(target.body.size).length() / 2
+        : Math.hypot(target.body.radius!, target.body.height! / 2)))
+    : vec(pb?.local).length()
+  const limit = motionEnvelope(ball, body, start, end, w0, w1, dt, estimate).bounds(probeRadius, solidRadius)
+  function read(t: number): MotionSample {
+    const z = t === 0 ? start : t === dt ? end : at(t)
+    const w = t === 0 ? w0 : t === dt ? w1 : spin(z)
+    const { gap, n, vn } = geometry3(site, z, w)
+    const A = z.b[ball],
+      B = z.b[body]
+    const p = vec(pa.local).applyQuaternion(A.q).add(A.p)
+    if (B) p.sub(B.p)
+    else p.sub(vec(surface?.origin))
+    if (B && pb) p.sub(vec(pb.local).applyQuaternion(B.q))
+    function project(axis: V) {
+      if (surface?.kind === 'plane') return gap
+      if (!target) return p.dot(axis) - pa.radius - (pb?.radius ?? surface!.radius!)
+      const direction = target.reverse ? axis.clone().negate() : axis
+      const u = direction.clone().applyQuaternion(B.q.clone().conjugate())
+      const { size, radius, height } = target.body
+      const extent = target.hull
+        ? highSupport(target.hull.points, u)
+        : size?.length
+          ? (Math.abs(u.x) * size[0] + Math.abs(u.y) * size[1] + Math.abs(u.z) * size[2]) / 2
+          : Math.hypot(u.x, u.z) * radius! + (Math.abs(u.y) * height!) / 2
+      return p.dot(direction) - pa.radius - extent
+    }
+    return { gap, n, vn, project, single: true }
+  }
+  const a = read(0)
+  if (site.pair.material && compressing(a)) return
+  const band = site.pair.material ? 1e-10 : 2e-8
+  return limit.bend * dt * dt <= 1e-12
+    ? linearImpact(read, 0, dt, a, read(dt), false, band)
+    : intervalImpact(read, dt, limit, estimate?.held, band)
+}

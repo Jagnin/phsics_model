@@ -1,3 +1,5 @@
+import { rotorExamples } from './rotorExamples'
+import { ropeExamples } from './ropeExamples'
 import type { Scene, Body, XYZ, Surface, Joint3, Pair3 } from './types'
 const zero: XYZ = [0, 0, 0]
 const ball = (id: string, center: XYZ, linear = zero, angular = zero): Body => ({
@@ -317,5 +319,27 @@ export const coupledExamples: Scene[] = [
     ],
     pairs: [pair('滑板', '槽', 0, 0.8)],
     targets: ['at.impact1', 'vy', 'vy2', 'Jn1', 'loss'],
+  },
+  ...rotorExamples,
+  ...ropeExamples,
+  {
+    ...structuredClone(rotorExamples[1]),
+    title: '弹性绳能阻止两板相撞吗',
+    question:
+      '在失重环境中，上下两组件质量各为 1 kg，两块水平碰撞板的厚度分别为 0.2 m 和 0.4 m，初始中面间距 1.3 m。上组件以 2 m/s 竖直向下运动，下组件静止。系在上组件质心的轻弹性绳向上跨过半径 0.5 m 的光滑定滑轮，绕上半圆后竖直向下固定。两直段初始各长 1.5 m，绳有 0.8 m 余量，劲度系数为 16 N/m。不计摩擦，正碰完全弹性。求绳绷紧和卸载的时刻、碰撞次数与 1.05 s 时两组件的竖直速度。',
+    duration: 1.05,
+    targets: ['impacts', 'vy', 'vy2', 'at.tight1', 'at.loose1'],
+    ropes: [
+      {
+        id: '缓冲绳',
+        k: 16,
+        length: 3.8 + Math.PI / 2,
+        points: [
+          { body: 'A' },
+          { anchor: [0.5, 3.3, 0], radius: 0.5, axis: [0, 0, 1], sense: -1 },
+          { anchor: [1, 1.8, 0] },
+        ],
+      },
+    ],
   },
 ]

@@ -2,6 +2,7 @@ import type { Actuation, Body, Scene, Surface, XYZ } from './types'
 import { extract, type Readings } from './parseQuantities'
 import { requireKnown } from './parseActors'
 import { spatialExtras } from './parseSpatialExtras'
+import { initialRopePath } from './ropePath'
 
 export const slidingQuestion =
   '质量 1 kg、半径 0.2 m 的均匀实心球，在粗糙水平面上以 7 m/s 向右滑动，初始无自转。动摩擦因数 0.2，静摩擦因数 0.3，取 g=10 m/s²，观察 2 s。求开始纯滚动的时刻、末速率和角速度大小。'
@@ -196,6 +197,7 @@ function requestKeys(s: Scene, input: string) {
       continue
     }
     if (s.ropes?.length === 1 && /^(?:最近|末次)?(?:绳)?张力冲量$/.test(part)) {
+      if (s.ropes[0].k) throw Error('弹性绳的张力连续变化，不提供瞬时张力冲量。')
       wanted.add('ropeJ1')
       continue
     }
@@ -245,8 +247,37 @@ function requestKeys(s: Scene, input: string) {
       wanted.add(scope + (/势能/.test(part) ? 'Uc' : /耗散/.test(part) ? 'Qd' : 'compression1'))
       continue
     }
-    if (s.ropes?.length === 1 && /绳张力|绳子张力|绳拉力|绳的张力|松弛量|张力/.test(part)) {
-      wanted.add(scope + (/松弛/.test(part) ? 'slack1' : 'tension1'))
+    if (
+      s.ropes?.length === 1 &&
+      /^(?:末态?|最终)?(?:弹性绳|绳子?|轻绳)?(?:的)?(?:张力|拉力|松弛量|余绳长度|总包角|包角|伸长量|弹性势能|路长度?|路径长度?|实际路径长|几何长度)(?:大小)?$/.test(
+        part,
+      )
+    ) {
+      const r = s.ropes[0]
+      if (/伸长量|势能/.test(part) && !r.k) throw Error('计算绳的伸长和储能需要给出原长、劲度系数。')
+      if (/包角/.test(part)) {
+        const count = r.points.filter((p) => p.radius).length
+        if (!count || (count > 1 && !/总包角/.test(part)))
+          throw Error('请注明滑轮的几何与绕向。多轮文字题可查询总包角。')
+      }
+      wanted.add(
+        scope +
+          (/松弛|余绳/.test(part)
+            ? 'slack1'
+            : /包角/.test(part)
+              ? 'wrap1'
+              : /伸长/.test(part)
+                ? 'stretch1'
+                : /势能/.test(part)
+                  ? 'ropeU1'
+                  : /长/.test(part)
+                    ? 'path1'
+                    : 'tension1'),
+      )
+      continue
+    }
+    if (s.ropes?.some((r) => r.k) && /^(?:绳的|绳索|弹性绳)?总弹性势能$/.test(part)) {
+      wanted.add(scope + 'Urope')
       continue
     }
     if (s.joints?.length === 1 && /关节力|约束力|铰链力|连杆力/.test(part)) {
@@ -299,7 +330,7 @@ export function parseSpatial(question: string): Scene {
     throw Error('请在空间模型的曲面中选择环面，填入中心、对称轴、大圆半径和小管半径，并指定内外侧。')
   if (/网格|多面体|三角面|模型文件|\bOBJ\b/i.test(question))
     throw Error('请用空间模型表单导入本地 OBJ 或输入顶点及面，凸多面体还须给主惯量。')
-  const { raw, rollingResistance, material, ropes, joints } = spatialExtras(
+  const { raw, rollingResistance, material, ropes, joints, fit } = spatialExtras(
     question.normalize('NFKC').replace(/\s+/g, '').replace(/[−–]/g, '-'),
   )
   const { vectors, clean } = tuples(raw)
@@ -408,6 +439,7 @@ export function parseSpatial(question: string): Scene {
   }
   if (surface) scene.surfaces = [surface]
   if (ropes.length) scene.ropes = ropes
+  for (const i of fit) ropes[i].length = initialRopePath(scene, ropes[i]).length
   if (joints.length) scene.joints = joints
   if (surface || collision) {
     const smooth = /光滑|无摩擦|忽略摩擦|不计摩擦/.test(text)

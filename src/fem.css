@@ -1,0 +1,248 @@
+.fem-scene .world {
+  background: radial-gradient(ellipse at 52% 45%, #fff 0, #f5f9ff 51%, #eaf1fb);
+}
+.fem-scene .world:before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(#c8d6e5 0.85px, transparent 1px) 0 0/18px 18px;
+  opacity: 0.5;
+}
+.fem-legend,
+.fem-panel,
+.fem-scene .world-hint {
+  font-variant-numeric: tabular-nums;
+}
+.fem-legend {
+  position: absolute;
+  top: 67px;
+  left: 23px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+  z-index: 1;
+  color: #31476a;
+  max-width: calc(100% - 46px);
+}
+.fem-legend div,
+.fem-tools,
+.fem-probe {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+}
+.fem-legend div {
+  min-width: 0;
+  background: #ffffffe0;
+  border-radius: 7px;
+  padding: 6px 9px;
+  white-space: nowrap;
+}
+.fem-legend i {
+  width: clamp(40px, 9vw, 120px);
+  height: 9px;
+  border-radius: 3px;
+  flex-shrink: 1;
+  min-width: 14px;
+}
+.fem-legend select,
+.fem-probe select,
+.fem-edit select,
+.fem-edit input,
+.fem-edit textarea {
+  font: inherit;
+  border: 1px solid #cddbef;
+  border-radius: 7px;
+  padding: 7px;
+  color: #21406a;
+  background: white;
+  min-width: 0;
+}
+.fem-panel {
+  padding: 12px 22px;
+  border-block: 1px solid #e0e8f2;
+  font-size: 13px;
+}
+.fem-tools {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.fem-tools button {
+  padding: 5px 10px;
+  border: 1px solid #e0e7f2;
+  border-radius: 7px;
+  font-size: 12px;
+  color: var(--sub);
+}
+.fem-tools button[aria-pressed='true'] {
+  background: #eef4ff;
+  color: var(--blue);
+  border-color: #bbd3ff;
+}
+.fem-probe {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-top: 9px;
+}
+.fem-probe strong {
+  color: #1e4e97;
+  font-weight: 600;
+}
+.fem-panel summary,
+.fem-edit summary {
+  margin-top: 10px;
+  cursor: pointer;
+  color: var(--sub);
+}
+.fem-panel p,
+.fem-edit p {
+  line-height: 1.65;
+  color: var(--sub);
+  margin: 7px 0;
+}
+.fem-panel table {
+  width: 100%;
+  font-size: 12px;
+  border-spacing: 0;
+  text-align: right;
+}
+.fem-panel td,
+.fem-panel th {
+  padding: 5px 2px;
+  border-bottom: 1px solid #e4edf7;
+}
+.fem-panel th {
+  color: var(--sub);
+  font-weight: 500;
+}
+.fem-panel td:first-child,
+.fem-panel th:first-child {
+  text-align: left;
+}
+.scene.expanded.fem-scene .world {
+  min-height: 220px;
+}
+.scene.expanded.fem-scene {
+  overflow: auto;
+}
+.scene.expanded.fem-scene > .fem-panel {
+  max-height: 25vh;
+  overflow: auto;
+  flex-shrink: 0;
+}
+.fem-edit {
+  padding: 16px;
+  border: 1px solid #dce5f4;
+  border-radius: 12px;
+  background: #f7faff;
+  margin: 12px 0;
+  min-width: 0;
+  font-size: 13px;
+}
+.fem-edit header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.fem-edit h4 {
+  font-size: 14px;
+  margin: 15px 0 8px;
+}
+.fem-edit .fem-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 10px 0;
+}
+.fem-edit label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  min-width: 0;
+  color: #395071;
+}
+.fem-edit .fem-wide {
+  grid-column: 1/-1;
+}
+.fem-edit input,
+.fem-edit select,
+.fem-edit textarea {
+  max-width: 100%;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px;
+  background: white;
+  font-size: 14px;
+}
+.fem-edit textarea {
+  resize: vertical;
+  min-height: 68px;
+  font-family: ui-monospace, monospace;
+}
+.fem-edit .fem-actions {
+  display: flex;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.fem-edit .error {
+  color: #bb4422;
+}
+.fem-edit .fem-overview {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 12px 0;
+}
+.fem-overview svg {
+  width: 32%;
+  max-width: 164px;
+  border-radius: 8px;
+  background: white;
+  border: 1px solid #e1e9f4;
+}
+.fem-edit .fem-overview p {
+  font-size: 13px;
+}
+@media (max-width: 600px) {
+  .fem-panel {
+    padding: 10px 12px;
+  }
+  .fem-legend {
+    left: 12px;
+    top: 57px;
+    gap: 4px;
+    font-size: 11px;
+    max-width: calc(100% - 24px);
+  }
+  .fem-legend div {
+    padding: 6px 4px;
+    gap: 5px;
+  }
+  .fem-legend select {
+    padding: 6px 2px;
+    max-width: 122px;
+  }
+  .fem-tools button {
+    padding: 5px 7px;
+  }
+  .fem-panel table {
+    font-size: 11px;
+  }
+  .fem-edit {
+    padding: 10px;
+  }
+  .fem-edit .fem-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .fem-scene .world-hint {
+    display: block;
+    position: absolute;
+    bottom: 14px;
+    right: 13px;
+    font-size: 11px;
+  }
+}

@@ -1,9 +1,17 @@
 import { Box3, Vector3 as V } from 'three'
 import { guard } from './modBase'
 import type { PairSite, Phase3, Rigid } from './spatialGeometry'
-import { nearby, outline, polygonDistance, type MeshShape, type Hull } from './meshShape'
+import { nearby, outline, polygonDistance, panelDistance, type MeshShape, type Hull } from './meshShape'
 import { pose, sat, manifold, type Geometry, type Pose } from './meshSat'
 import { panelContacts, sweptPanels } from './meshPair'
+import {
+  compressing,
+  intervalImpact,
+  motionEnvelope,
+  projected,
+  type MotionSample,
+  type SweepEstimate,
+} from './meshSweep'
 
 const touch = 2e-8
 const cross = (a: V, b: V) => new V().crossVectors(a, b)
@@ -65,13 +73,10 @@ function ball(site: PairSite, z: Phase3, w: V[], part: Hull) {
     v.sub(carrier.v)
   }
   const rel = carrier ? v.clone().sub(cross(w[j], rb)).applyQuaternion(carrier.q.clone().conjugate()) : v
-  const { gap, n, nd, local } = polygonDistance(
-    part,
-    part.faces[0],
-    localPoint(center, carrier),
-    rel,
-    group!.mesh,
-  )
+  const localCenter = localPoint(center, carrier)
+  const { gap, n, nd, local } = part.planar
+    ? polygonDistance(part, part.faces[0], localCenter, rel, group!.mesh)
+    : panelDistance(group!.mesh!, part, localCenter, rel)
   const vn = n.dot(rel)
   if (carrier) {
     n.applyQuaternion(carrier.q)
@@ -212,12 +217,20 @@ type SampleAt = (t: number) => Sample
 /** Convex translation gives a convex gap along the swept line for both a
  * polygon's Euclidean distance and the maximal SAT support separation.
  * Isolate the minimum first when both step endpoints are disjoint. */
-function first(read: SampleAt, ta: number, tb: number, a: Sample, b: Sample, solid: boolean) {
+export function linearImpact(
+  read: SampleAt,
+  ta: number,
+  tb: number,
+  a: Sample,
+  b: Sample,
+  solid: boolean,
+  band = touch,
+) {
   const closing = 3e-7
   let low = ta,
     high = tb,
     target = 0
-  if (a.gap <= touch && a.vn <= closing) {
+  if (a.gap <= band && a.vn <= closing) {
     if (!solid || b.gap >= Math.min(0, a.gap) - 1e-11) return
     // Pivoting on an existing edge, another corner may close before the
     // original support separates. Search for the first negative excursion.
@@ -238,7 +251,7 @@ function first(read: SampleAt, ta: number, tb: number, a: Sample, b: Sample, sol
     }
     high = r
     if (read(high).gap >= -1e-11) return
-  } else if (a.gap <= touch && a.vn > closing) {
+  } else if (a.gap <= band && a.vn > closing) {
     if (b.vn >= 0) return
     let l = ta,
       r = tb
@@ -266,6 +279,7 @@ export function geometryCCD(
   at: (t: number) => Phase3,
   spin: (z: Phase3) => V[],
   dt: number,
+  estimate?: SweepEstimate,
 ): number | undefined {
   const { hull, mesh, other, fixed, panels } = site.group!
   const i = site.i,
@@ -277,12 +291,12 @@ export function geometryCCD(
   const p0 = localPoint(start.b[i].p, moving ? start.b[j] : undefined)
   const p1 = localPoint(end.b[i].p, moving ? end.b[j] : undefined)
   const sweep = new Box3().setFromPoints([p0, p1])
-  const speedChange =
-    (start.b[i].v.distanceTo(end.b[i].v) + (j >= 0 ? start.b[j].v.distanceTo(end.b[j].v) : 0)) * dt
-  const rotation = (k: number) =>
-    Math.max(startSpin[k].length() * dt, endSpin[k].length() * dt, start.b[k].q.angleTo(end.b[k].q))
+  const {
+    rotation,
+    shift: speedChange,
+    bounds,
+  } = motionEnvelope(i, j, start, end, startSpin, endSpin, dt, estimate)
   const carrierTurn = j >= 0 ? rotation(j) : 0
-  const turn = carrierTurn + (hull || panels || site.pa.local.some(Boolean) ? rotation(i) : 0)
   // In the carrier frame even a straight relative translation can
   // sweep an arc. Include its angular excursion in the BVH query.
   const arc = moving ? carrierTurn * Math.max(p0.length(), p1.length()) : 0
@@ -291,6 +305,7 @@ export function geometryCCD(
   function state(t: number) {
     let frame = memo.get(t)
     if (!frame) {
+      guard(memo.size < 4096, '单步扫掠候选过多，无法保证碰撞次序，请简化网格或降低转速。')
       const z = t === 0 ? start : t === dt ? end : at(t),
         w = t === 0 ? startSpin : t === dt ? endSpin : spin(z)
       frame = { z, w, A: hull ? pose(hull, z.b[i], w[i]) : undefined }
@@ -305,36 +320,41 @@ export function geometryCCD(
   }
   for (const [aIndex, k] of swept()) {
     const part = mesh?.parts[k]
-    function read(t: number): Sample {
+    function read(t: number): MotionSample {
       const frame = state(t),
         { z, w } = frame
-      if (!hull && !panels) return ball(site, z, w, part!)
+      if (!hull && !panels) {
+        const c = ball(site, z, w, part!)
+        const left = [c.point.clone().addScaledVector(c.n, site.pa.radius)]
+        const right =
+          j < 0 ? part!.points : part!.points.map((p) => p.clone().applyQuaternion(z.b[j].q).add(z.b[j].p))
+        return { ...c, left, right, project: projected(left, right, site.pa.radius) }
+      }
       const A = panels ? pose(panels.parts[aIndex], z.b[i], w[i]) : frame.A
       const B = fixed ? fixed[k] : pose(other ?? part!, z.b[j], w[j])
       const axis = sat(A!, B)
+      const left = A!.points,
+        right = B.points
+      const base = { ...axis, left, right, project: projected(left, right) }
       if (Math.abs(axis.gap) <= touch) {
         const points = manifold(A!, B, axis)
-        return { gap: axis.gap, vn: Math.min(...points.map((p) => p.vn)) }
+        return { ...base, vn: Math.min(...points.map((p) => p.vn)) }
       }
-      return axis
+      return base
     }
-    const b = read(dt)
-    let a = read(0)
-    if (Math.abs(a.gap) <= 1e-10 && Math.abs(b.gap) <= 1e-10 && Math.abs(a.vn) + Math.abs(b.vn) < 1e-7)
-      continue
-    const segments = turn > 1e-6 || speedChange > 1e-8 ? 4 : 1
-    for (let l = 0; l < segments; l++) {
-      const lo = (dt * l) / segments,
-        hi = (dt * (l + 1)) / segments
-      if (next !== undefined && lo >= next) break
-      const right = l + 1 === segments ? b : read(hi)
-      const time = first(read, lo, hi, a, right, !!(hull || panels))
-      if (time !== undefined) {
-        next = Math.min(next ?? dt, time)
-        break
-      }
-      a = right
-    }
+    const horizon = next ?? dt
+    const limit = bounds(
+      panels?.parts[aIndex].radius ?? hull?.radius ?? new V(...site.pa.local).length(),
+      j < 0 ? 0 : (other ?? part!).radius,
+    )
+    const a = read(0)
+    if (site.pair.material && compressing(a)) continue
+    const band = site.pair.material ? 1e-10 : touch
+    const time =
+      limit.bend * horizon * horizon <= 1e-12
+        ? linearImpact(read, 0, horizon, a, read(horizon), !!(hull || panels), band)
+        : intervalImpact(read, horizon, limit, estimate?.held, band)
+    if (time !== undefined) next = Math.min(next ?? dt, time)
   }
   return next
 }

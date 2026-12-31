@@ -1,5 +1,5 @@
 import { globalMomentum, type Dynamics3, type Impact3, type Space } from './spatialForces'
-import { xyz, type Phase3 } from './spatialGeometry'
+import { xyz, vec, type Phase3 } from './spatialGeometry'
 import type { Frame, SpatialContact } from './types'
 import { guard } from './modBase'
 import { suffix } from './stageSchema'
@@ -20,6 +20,7 @@ export function snapshot3(
     Ktotal: d.K,
     energy: d.energy,
     Us: d.Us,
+    Urope: d.Urope,
     loss: world.loss,
     W: z.work,
     Q: z.heat,
@@ -36,7 +37,15 @@ export function snapshot3(
   }
   const error =
     Math.abs(d.energy - world.reference - z.work + z.heat + (z.qr ?? 0) + (z.qd ?? 0) + world.loss) /
-    (1 + Math.abs(world.reference) + Math.abs(z.work) + d.K + Math.abs(d.U) + d.Us + z.heat + world.loss)
+    (1 +
+      Math.abs(world.reference) +
+      Math.abs(z.work) +
+      d.K +
+      Math.abs(d.U) +
+      d.Us +
+      d.Urope +
+      z.heat +
+      world.loss)
   guard(
     Number.isFinite(error) && error < 1e-5 && z.heat >= -1e-6,
     '能量收支未通过校验，可能存在过快的接触切换，请调整条件或缩短观察时长。',
@@ -45,6 +54,44 @@ export function snapshot3(
   world.maxRigError = Math.max(world.maxRigError, rigErrors(d.rig))
   guard(world.maxRigError < 2e-6, '关节或绳长约束超出允许误差。请检查几何与初态。')
   d.rig.ropes.forEach((l, i) => {
+    const { path, k, wrap } = l.route!
+    // Verify that the polyline + oriented circular arcs exposed to the
+    // renderer close at their stated tangent points. Check power conjugacy
+    // independently with forces/arms rather than center velocities.
+    let length = 0,
+      residual = 0
+    path.segments.forEach((segment) => {
+      length += vec(segment.a).distanceTo(vec(segment.b))
+    })
+    for (const arc of path.arcs) {
+      const center = vec(arc.center)
+      const arrived = vec(arc.start).sub(center).applyAxisAngle(vec(arc.axis), arc.angle).add(center)
+      length += arc.radius * arc.angle
+      residual = Math.max(residual, arrived.distanceTo(vec(arc.end)) / (1 + arc.radius))
+    }
+    let work = 0,
+      scale = 1
+    for (const p of l.row) {
+      const rate = p.d.dot(z.b[p.index].v) + p.t.dot(d.w[p.index])
+      work += rate
+      scale += Math.abs(rate)
+    }
+    const force = d.ropeForce[i]
+    const lawError = k
+      ? Math.abs(force - k * Math.max(0, -l.gap)) / (1 + force)
+      : Math.abs(force * l.gap) / (1 + force)
+    world.maxRopeError = Math.max(
+      world.maxRopeError,
+      residual,
+      Math.abs(length - path.length) / (1 + length),
+      Math.abs(work - l.speed) / scale,
+      lawError,
+    )
+    guard(world.maxRopeError < 2e-6 && force >= -1e-8, l.name + ' 的切点、绳力做功或单侧张力检查不通过。')
+    values['path' + (i + 1)] = path.length
+    values['wrap' + (i + 1)] = wrap
+    values['stretch' + (i + 1)] = k ? Math.max(0, -l.gap) : 0
+    values['ropeU' + (i + 1)] = k ? (k * values['stretch' + (i + 1)] ** 2) / 2 : 0
     values['tension' + (i + 1)] = d.ropeForce[i]
     values['slack' + (i + 1)] = Math.max(0, l.gap)
     values['ropeJ' + (i + 1)] = world.lastRopeImpulse.get(i) ?? 0
@@ -160,5 +207,13 @@ export function snapshot3(
     values['e' + (i + 1)] = ext
   })
   if (impact) spatialContacts.push(...impact.hits)
-  return { t, phase, values, bodies, spatialContacts, constraintImpulses: impact?.constraints }
+  return {
+    t,
+    phase,
+    values,
+    bodies,
+    spatialContacts,
+    constraintImpulses: impact?.constraints,
+    ...(d.rig.ropes.length ? { ropePaths: d.rig.ropes.map((l) => l.route!.path) } : {}),
+  }
 }

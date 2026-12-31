@@ -3,9 +3,11 @@ import { validateRules } from './stageSchema.ts'
 import { validateMechanism } from './mechanismSchema.ts'
 import { validateSpatial } from './spatialSchema.ts'
 import { validateRig } from './rigSchema.ts'
+import { validateFem } from './fem.ts'
 
 type Schema = { global: string; body: string; title: string; subject: string }
 export const schemas: Record<Domain, Schema> = {
+  fem: { title: '三维有限元与材料', subject: '力学', global: 'duration fem', body: '' },
   spatial: {
     title: '空间刚体与接触',
     subject: '力学',
@@ -45,6 +47,14 @@ export const schemas: Record<Domain, Schema> = {
   thermal: { global: '', body: 'mass specificHeat temperature', title: '热平衡', subject: '热学' },
 }
 export const quantities: Record<string, [string, string, string]> = {
+  young: ['弹性模量', 'E', 'Pa'],
+  poisson: ['泊松比', 'ν', '1'],
+  yield: ['初始屈服应力', 'σ₀', 'Pa'],
+  hardening: ['硬化模量', 'H', 'Pa'],
+  traction: ['表面牵引', 't', 'Pa'],
+  nodes: ['节点坐标', 'x', 'm'],
+  axis: ['轮轴', 'n', '1'],
+  factor: ['加载系数', 'λ', '1'],
   thickness: ['板厚', 'h', 'm'],
   rollingResistance: ['滚阻力臂', 'b', 'm'],
   stiffness: ['接触刚度', 'k', 'N/m'],
@@ -260,6 +270,7 @@ export function validate(input: unknown): Scene {
     }
   }
   if (d === 'dynamics') validateRules(input as Scene)
+  if (d === 'fem') validateFem(input as Scene)
   if (d === 'mechanism') validateMechanism(input as Scene)
   if (d === 'spatial') {
     validateSpatial(input as Scene)

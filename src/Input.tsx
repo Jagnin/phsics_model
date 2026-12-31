@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useMemo, useEffect, useRef, useState } from 'react'
 import {
   ArrowRight,
   Camera,
@@ -24,6 +24,7 @@ import { TrackEditor } from './TrackEditor'
 import { ObservationEditor } from './ObservationEditor'
 import { BodyEditor } from './BodyEditor'
 import { SpatialEditor, spatialStart } from './SpatialEditor'
+import { FemEditor, blankSpecimen } from './FemEditor'
 import { slidingQuestion } from './core/parseSpatial'
 export type Status = Awaited<ReturnType<typeof aiStatus>>
 type Props = { status: Status; initial: Scene; json: boolean; load: (scene: Scene, source: string) => void }
@@ -131,6 +132,16 @@ export function ProblemInput({ initial, json, status, load }: Props) {
   const [editingSpatial, setEditingSpatial] = useState(false)
   const [raw, setRaw] = useState(false)
   const spatial = mode === 3 && /"domain"\s*:\s*"spatial"/.test(model)
+  const fem = mode === 3 && /"domain"\s*:\s*"fem"/.test(model)
+  const specimen = useMemo(() => {
+    if (!fem) return null
+    try {
+      const scene = validate(JSON.parse(model))
+      return scene.domain === 'fem' ? scene : null
+    } catch {
+      return null
+    }
+  }, [fem, model])
   const file = useRef<HTMLInputElement>(null)
   const visual = mode === 1 || mode === 2
   function build() {
@@ -279,6 +290,10 @@ export function ProblemInput({ initial, json, status, load }: Props) {
                 : '已按本地规则提取条件，请核对方向、数值和所求量。'}
               确认后将由本机求解器计算。
             </p>
+          ) : fem ? (
+            <p className="explain">
+              三维小应变准静态模型。请核对网格、材料和边界。手动创建的草稿采用默认试件，题目文字保留供参考。
+            </p>
           ) : spatial ? (
             <p className="explain">
               按物体、曲面与接触条件搭建实验。每次保存后可继续编辑，确认后在本机计算。
@@ -323,7 +338,29 @@ export function ProblemInput({ initial, json, status, load }: Props) {
               </button>
             </>
           )}
-          {(!spatial || raw) && (
+          {fem && (
+            <>
+              <FemEditor
+                model={specimen}
+                update={(v) => {
+                  setModel(v)
+                  setError('')
+                }}
+                editing={editingSpatial}
+                onEditing={setEditingSpatial}
+              />
+              <button
+                className="space-code"
+                aria-expanded={raw}
+                disabled={editingSpatial}
+                onClick={() => setRaw(!raw)}
+              >
+                <CodeXml size={15} />
+                {raw ? '收起' : '编辑'}有限元模型 JSON
+              </button>
+            </>
+          )}
+          {((!spatial && !fem) || raw || (fem && !editingSpatial && !specimen)) && (
             <textarea
               className="code"
               aria-label="结构化模型 JSON"
@@ -396,6 +433,26 @@ export function ProblemInput({ initial, json, status, load }: Props) {
                 <button className="link" onClick={() => changeText(slidingQuestion)}>
                   滑滚例题
                 </button>
+                <button
+                  className="link"
+                  onClick={() =>
+                    changeText(
+                      '空间中，实心球A质量1kg，半径0.14m，质心(-0.5,0,0)m，静止；实心球B质量3kg，半径0.14m，质心(0.5,0,0)m，静止。绳路：A质心→固定轮(0,2,0)m[半径0.5m，轴向(0,0,1)，反绕]→B质心，初始刚好绷紧。g=10，观察0.5s，求包角、绳路长度、绳张力和各球Y速度。',
+                    )
+                  }
+                >
+                  绕绳例题
+                </button>
+                <button
+                  className="link"
+                  onClick={() =>
+                    changeText(
+                      '有限元：长方体尺寸100×20×20mm，网格4×1×1，弹性模量200GPa，泊松比0.3，初始屈服应力300MPa，等向硬化模量10GPa。三个坐标零面约束法向位移。右端沿+X均布拉力136kN，2s内线性加载，保持1s，再用2s完全卸载。求首次屈服时刻、残余伸长和最大累积塑性应变。',
+                    )
+                  }
+                >
+                  有限元例题
+                </button>
               </div>
             )}
           </div>
@@ -462,6 +519,18 @@ export function ProblemInput({ initial, json, status, load }: Props) {
         {mode === 0 && !online && (
           <button className="outline" onClick={build}>
             手动搭建力学模型
+          </button>
+        )}
+        {mode === 0 && !online && (
+          <button
+            className="outline"
+            onClick={() => {
+              setModel(JSON.stringify(blankSpecimen(text.trim()), null, 2))
+              setReview('')
+              pick(3)
+            }}
+          >
+            搭建有限元试件
           </button>
         )}
         {online && !status.enabled ? (

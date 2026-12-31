@@ -55,6 +55,23 @@ export function jointSites(scene: Scene, frame: Frame) {
     }
   })
 }
+type Wrap = NonNullable<Frame['ropePaths']>[number]['arcs'][number]
+/** Follow the solver's oriented centreline. Chords are used only to
+ * tessellate the visible arc, never to measure the length of a rope. */
+export function arcPoints(a: Wrap) {
+  const n = xyz(a.axis),
+    c = xyz(a.center),
+    start = xyz(a.start).sub(c)
+  const count = Math.max(4, Math.ceil((40 * a.angle) / Math.PI))
+  return Array.from({ length: count + 1 }, (_, i) =>
+    i === count
+      ? xyz(a.end)
+      : start
+          .clone()
+          .applyAxisAngle(n, (i * a.angle) / count)
+          .add(c),
+  )
+}
 export function ropeSites(scene: Scene, frame: Frame) {
   return (scene.ropes ?? []).map((rope, k) => {
     const points = rope.points.map((node) =>
@@ -66,9 +83,12 @@ export function ropeSites(scene: Scene, frame: Frame) {
         : xyz(node.anchor),
     )
     const chord = points.slice(1).reduce((sum, p, i) => sum + p.distanceTo(points[i]), 0)
-    const slack = Math.max(0, frame.values['slack' + (k + 1)] ?? rope.length - chord)
+    const path = frame.ropePaths?.find((p) => p.id === rope.id)
+    const slack = Math.max(0, frame.values['slack' + (k + 1)] ?? rope.length - (path?.length ?? chord))
     return {
       id: rope.id,
+      path,
+      elastic: rope.k !== undefined,
       points,
       slack,
       tension: frame.values['tension' + (k + 1)] ?? 0,
@@ -356,7 +376,14 @@ export function spatialGeometry(scene: Scene, solution: Solution) {
           min.min(p)
           max.max(p)
         }
-        if (rope.loose)
+        for (const a of rope.path?.arcs ?? []) {
+          for (const k of ['x', 'y', 'z'] as const) {
+            const extent = a.radius * Math.sqrt(Math.max(0, 1 - xyz(a.axis)[k] ** 2))
+            min[k] = Math.min(min[k], xyz(a.center)[k] - extent)
+            max[k] = Math.max(max[k], xyz(a.center)[k] + extent)
+          }
+        }
+        if (rope.loose && !rope.path?.arcs.length)
           for (const { p, q, down, depth } of drape(points, slack)) {
             // Extrema at maximal sag bound all interpolated slack curves.
             for (const key of ['x', 'y', 'z'] as const) {

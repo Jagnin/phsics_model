@@ -1,5 +1,7 @@
 /** Plain JSON, SI except angles in degrees and temperatures in °C. */
+import type { FemModel, FemFrame } from './femTypes'
 export type Domain =
+  | 'fem'
   | 'spatial'
   | 'mechanism'
   | 'field'
@@ -55,8 +57,15 @@ export type Joint3 = {
   axisB?: XYZ
   length?: number
 }
-export type RopePoint = { body?: string; local?: XYZ; anchor?: XYZ }
-export type Rope3 = { id: string; length: number; points: RopePoint[] }
+export type RopePoint = {
+  body?: string
+  local?: XYZ
+  anchor?: XYZ
+  radius?: number
+  axis?: XYZ
+  sense?: 1 | -1
+}
+export type Rope3 = { id: string; length: number; points: RopePoint[]; k?: number }
 export type ConstraintImpulse = { id: string; body: string; point: XYZ; impulse: XYZ }
 export type Actuation = {
   id: string
@@ -218,6 +227,7 @@ export type Strike = {
   separation?: number
 }
 export interface Scene {
+  fem?: FemModel
   joints?: Joint3[]
   ropes?: Rope3[]
   surfaces?: Surface[]
@@ -280,6 +290,13 @@ export interface State {
   forces: Force[]
 }
 export interface Frame {
+  ropePaths?: {
+    id: string
+    length: number
+    segments: { a: XYZ; b: XYZ }[]
+    arcs: { point: number; center: XYZ; axis: XYZ; radius: number; start: XYZ; end: XYZ; angle: number }[]
+  }[]
+  fem?: FemFrame
   spatialContacts?: SpatialContact[]
   constraintImpulses?: ConstraintImpulse[]
   phase?: number

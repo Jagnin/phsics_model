@@ -2,6 +2,7 @@ import { Vector3 as V } from 'three'
 import type { Scene, XYZ } from './types'
 import { guard } from './modBase'
 import { cross, vec, tangentAxes, type Phase3 } from './spatialGeometry'
+import { ropeGeometry, type RopePath } from './ropePath'
 
 export type Term3 = { index: number; d: V; t: V; arm: V }
 export type Row3 = Term3[]
@@ -18,6 +19,7 @@ export interface RigRow {
   speed: number
   bias: number
   fixed: boolean
+  route?: { path: RopePath; wrap: number; turnRate: number; k?: number }
 }
 export type RigState = { joints: RigRow[]; ropes: RigRow[] }
 export function rigAt(s: Scene, ids: Map<string, number>, z: Phase3, w: V[]): RigState {
@@ -46,23 +48,34 @@ export function rigAt(s: Scene, ids: Map<string, number>, z: Phase3, w: V[]): Ri
     return { len, speed, bias, row }
   }
   s.ropes?.forEach((r, index) => {
-    const points = r.points.map((p) => end(p.body, p.local, p.anchor))
+    const points = r.points.map((p) => {
+      const node = end(p.body, p.local, p.anchor)
+      const axis = p.axis ? vec(p.axis) : undefined
+      if (axis && node.i >= 0) axis.applyQuaternion(z.b[node.i].q)
+      return { ...node, axis, omega: w[node.i] }
+    })
+    const { spans, path, wrap, turnRate } = ropeGeometry(r, points)
     const rec: RigRow = {
       name: r.id,
       index,
       kind: 'rope',
-      gap: r.length,
+      gap: r.length - path.length,
+      route: { path, wrap, turnRate, k: r.k },
       speed: 0,
       bias: 0,
       row: [],
       fixed: points.some((p) => p.i < 0),
     }
-    for (let k = 1; k < points.length; k++) {
-      const g = segment(points[k - 1], points[k])
-      rec.gap -= g.len
-      rec.speed += g.speed
-      rec.bias += g.bias
-      rec.row.push(...g.row)
+    for (const [k, g] of spans.entries()) {
+      const a = points[k],
+        b = points[k + 1]
+      // Contact migration on each rim changes tangent length and arc length
+      // by opposite amounts. The two rim torques about the wheel axis also
+      // cancel. Keep both true contact arms for forces, impulses and display.
+      rec.speed += g.t.dot(a.v) - g.t.dot(b.v)
+      rec.bias += g.t.dot(a.bias) - g.t.dot(b.bias) + g.rate.dot(a.v) - g.rate.dot(b.v)
+      if (a.i >= 0) rec.row.push(term(a.i, a.r.clone().add(g.da), g.t))
+      if (b.i >= 0) rec.row.push(term(b.i, b.r.clone().add(g.db), g.t.clone().negate()))
     }
     ropes.push(rec)
   })
@@ -115,7 +128,7 @@ export function checkInitial(r: RigState) {
     guard(Math.abs(j.gap) < 1e-8, j.name + ' 初始两端不重合、连杆长度不符或铰链轴不一致。请核对世界坐标。')
     guard(Math.abs(j.speed) < 1e-7, j.name + ' 初始速度违反关节约束。请按刚体运动指定速度或用定时冲量。')
   }
-  for (const l of r.ropes) guard(l.gap >= -1e-8, l.name + ' 初始绳路超过给定绳长。')
+  for (const l of r.ropes) if (!l.route?.k) guard(l.gap >= -1e-8, l.name + ' 初始绳路超过给定绳长。')
 }
 export function rigDemand(j: RigRow, force: V[], mass: number[], alpha: V[]) {
   let a = j.bias
@@ -126,6 +139,6 @@ export function rigDemand(j: RigRow, force: V[], mass: number[], alpha: V[]) {
 export function rigErrors(r: RigState) {
   let error = 0
   for (const j of r.joints) error = Math.max(error, Math.abs(j.gap), Math.abs(j.speed))
-  for (const l of r.ropes) error = Math.max(error, -l.gap)
+  for (const l of r.ropes) if (!l.route?.k) error = Math.max(error, -l.gap)
   return error
 }

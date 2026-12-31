@@ -1,3 +1,4 @@
+import { initialRopePath } from './core/ropePath'
 import { useState, useRef } from 'react'
 import { Quaternion, Vector3 } from 'three'
 import { ArrowUp, Plus, Trash2 } from 'lucide-react'
@@ -51,19 +52,67 @@ function RopeForm({ s, index }: Props) {
     (r?.points ?? [{ body: s.bodies[0].id }, { anchor: top }]).map((node, key) => ({ node, key })),
   )
   const [length, write] = useState(String(r?.length ?? 1))
+  const [elastic, setElastic] = useState(r?.k !== undefined)
+  const [stiffness, writeK] = useState(String(r?.k ?? 100))
   const unique = useRef(nodes.length)
   function revise(items: NodeDraft[]) {
-    set(items)
+    set(
+      items.map((p, k) => {
+        if (p.node.radius === undefined || (k !== 0 && k !== items.length - 1)) return p
+        const { radius, axis, sense, ...node } = p.node
+        return { ...p, node }
+      }),
+    )
   }
   const world = nodes.map(({ node: p }) => (p.body ? point(s, p.body, p.local) : p.anchor!))
   let span = 0
   for (let i = 1; i < world.length; i++) span += distance(world[i], world[i - 1])
+  const wrapped = nodes.some((n) => n.node.radius !== undefined)
+  let arcLabel = '',
+    warning = ''
+  if (wrapped)
+    try {
+      const path = initialRopePath(s, {
+        id: '预览',
+        points: nodes.map((n) => n.node),
+        length: Number(length),
+      })
+      span = path.length
+      arcLabel = path.arcs
+        .map((a) => '绳点 ' + (a.point + 1) + ' 包角 ' + ((a.angle * 180) / Math.PI).toFixed(2) + '°')
+        .join(' · ')
+    } catch (e) {
+      warning = (e as Error).message
+    }
   return (
     <>
       <div className="space-fields">
         {idField(s, r?.id, '绳路')}
         <label>
-          绳总长 (m)
+          绳的类型
+          <select
+            value={elastic ? 'elastic' : 'rigid'}
+            onChange={(e) => setElastic(e.target.value === 'elastic')}
+          >
+            <option value="rigid">不可伸长轻绳</option>
+            <option value="elastic">弹性轻绳</option>
+          </select>
+        </label>
+        {elastic && (
+          <label>
+            绳劲度系数 (N/m)
+            <input
+              type="number"
+              step="any"
+              required
+              name="ropeK"
+              value={stiffness}
+              onChange={(e) => writeK(e.target.value)}
+            />
+          </label>
+        )}
+        <label>
+          {elastic ? '绳原长 (m)' : '绳总长 (m)'}
           <input
             required
             type="number"
@@ -81,6 +130,10 @@ function RopeForm({ s, index }: Props) {
       <input type="hidden" name="count" value={nodes.length} />
       {nodes.map(({ key, node }, i) => {
         const label = '绳点 ' + (i + 1)
+        const change = (node: RopePoint) => revise(nodes.map((p, k) => (i === k ? { key, node } : p)))
+        const { radius, axis, sense } = node
+        const base: RopePoint = node.body ? { body: node.body, local: node.local } : { anchor: node.anchor }
+        const pulley = radius !== undefined
         return (
           <div className="space-endpoint" key={key}>
             <div className="space-tools">
@@ -90,11 +143,10 @@ function RopeForm({ s, index }: Props) {
                 node.body ?? '',
                 'object' + i,
                 (id) =>
-                  revise(
-                    nodes.map((p, k) =>
-                      k === i ? { key, node: id ? { body: id } : { anchor: world[i] } } : p,
-                    ),
-                  ),
+                  change({
+                    ...(id ? { body: id } : { anchor: world[i] }),
+                    ...(pulley ? { axis, sense, radius } : {}),
+                  }),
                 true,
               )}
               <button
@@ -123,11 +175,7 @@ function RopeForm({ s, index }: Props) {
               onChange={(e) => {
                 const f = new FormData((e.target as HTMLInputElement).form!)
                 const v = readVector(f, 'pos' + i + '.')
-                revise(
-                  nodes.map((p, k) =>
-                    k === i ? { key, node: node.body ? { body: node.body, local: v } : { anchor: v } } : p,
-                  ),
-                )
+                change(node.body ? { ...node, local: v } : { ...node, anchor: v })
               }}
             >
               {vector(
@@ -137,6 +185,73 @@ function RopeForm({ s, index }: Props) {
                 node.body ? node.local : node.anchor,
               )}
             </div>
+            {i > 0 && i < nodes.length - 1 && (
+              <>
+                <div className="space-fields">
+                  <label>
+                    {label} · 导向类型
+                    <select
+                      value={pulley ? 'wheel' : 'point'}
+                      onChange={(e) =>
+                        change(
+                          e.target.value === 'point'
+                            ? base
+                            : { ...base, radius: 0.2, axis: [0, 0, 1], sense: 1 },
+                        )
+                      }
+                    >
+                      <option value="point">理想导向点</option>
+                      <option value="wheel">有限半径槽轮</option>
+                    </select>
+                  </label>
+                  {pulley && (
+                    <>
+                      <label>
+                        {label} · 轮半径 (m)
+                        <input
+                          type="number"
+                          step="any"
+                          min="0"
+                          name={'radius' + i}
+                          required
+                          defaultValue={radius}
+                          onChange={(e) => change({ ...node, radius: Number(e.target.value) })}
+                        />
+                      </label>
+                      <label>
+                        {label} · 绕向
+                        <select
+                          name={'sense' + i}
+                          value={sense}
+                          onChange={(e) => change({ ...node, sense: Number(e.target.value) as 1 | -1 })}
+                        >
+                          <option value="1">正向 · 右手定则</option>
+                          <option value="-1">反向</option>
+                        </select>
+                      </label>
+                    </>
+                  )}
+                </div>
+                {pulley && (
+                  <div
+                    onChange={(e) =>
+                      change({
+                        ...node,
+                        axis: readVector(
+                          new FormData((e.target as HTMLInputElement).form!),
+                          'wheel' + i + '.',
+                        ),
+                      })
+                    }
+                  >
+                    {vector('wheel' + i + '.', label + (node.body ? ' · 局部轮轴' : ' · 世界轮轴'), '', axis)}
+                    <small>
+                      上面的位置表示轮心，进出绳段必须与轮槽相切。从轮轴正端看向轮心，正向为逆时针。
+                    </small>
+                  </div>
+                )}
+              </>
+            )}
             {node.body && <small>初始世界坐标 {coordinates(world[i])}</small>}
           </div>
         )
@@ -154,12 +269,26 @@ function RopeForm({ s, index }: Props) {
           <Plus size={15} />
           添加绳点
         </button>
-        <span>路径合计 {+span.toPrecision(8)} m</span>
-        <button type="button" onClick={() => write(String(span))}>
+        {!warning && <span>路径合计 {+span.toPrecision(8)} m</span>}
+        <button type="button" disabled={!!warning} onClick={() => write(String(span))}>
           按初始路径绷紧
         </button>
       </div>
-      {Number(length) + 1e-8 < span && <p>路径超过绳长，请增加绳长或缩短路径。</p>}
+      {warning ? (
+        <p role="alert">{warning}</p>
+      ) : (
+        <>
+          {arcLabel && <p>{arcLabel}</p>}
+          {elastic ? (
+            <p>
+              绳只在拉长时受力，初始伸长 {+Math.max(0, span - Number(length)).toPrecision(7)} m，初始张力{' '}
+              {+(Number(stiffness) * Math.max(0, span - Number(length))).toPrecision(7)} N。
+            </p>
+          ) : (
+            Number(length) + 1e-8 < span && <p>路径超过绳长，请增加绳长或缩短路径。</p>
+          )}
+        </>
+      )}
     </>
   )
 }
@@ -256,9 +385,22 @@ export function setLink(s: Scene, i: number, d: FormData, tab: Kind) {
     const points = Array.from({ length: Number(d.get('count')) }, (_, k) => {
       const body = text(d, 'object' + k),
         v = readVector(d, 'pos' + k + '.')
-      return body ? { body, local: v } : { anchor: v }
+      const p: RopePoint = body ? { body, local: v } : { anchor: v }
+      if (d.has('radius' + k)) {
+        p.radius = Number(d.get('radius' + k))
+        p.sense = Number(d.get('sense' + k)) as 1 | -1
+        p.axis = readVector(d, 'wheel' + k + '.')
+      }
+      return p
     })
-    ;(s.ropes ??= [])[i] = { id, length: Number(d.get('length')), points }
+    const rope = {
+      id,
+      length: Number(d.get('length')),
+      points,
+      ...(d.has('ropeK') ? { k: Number(d.get('ropeK')) } : {}),
+    }
+    if (points.some((p) => p.radius !== undefined)) initialRopePath(s, rope)
+    ;(s.ropes ??= [])[i] = rope
     return
   }
   const a = text(d, 'a'),

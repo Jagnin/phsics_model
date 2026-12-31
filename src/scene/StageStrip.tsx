@@ -44,7 +44,7 @@ export function StageStrip({ ranges, index, phase, pick }: Props) {
       [i - 1, i + 1].some((k) => ranges[k] && fmt(t, digits) === fmt(ranges[k].stage.start, digits))
     )
       digits++
-    return fmt(t, digits)
+    return t > 0 && t < 0.0001 ? fmt(t * 1e6, Math.max(4, digits)) + ' μs' : fmt(t, digits) + ' s'
   }
   return (
     <div className="stage-strip" aria-label="运动阶段" role="group">
@@ -62,7 +62,7 @@ export function StageStrip({ ranges, index, phase, pick }: Props) {
           >
             <span className="stage-count">{i + 1}</span>
             <span className="stage-label">{stage.label}</span>
-            <span className="stage-start">{seconds(i)} s</span>
+            <span className="stage-start">{seconds(i)}</span>
           </button>
         ))}
       </div>
@@ -75,7 +75,7 @@ export function StageStrip({ ranges, index, phase, pick }: Props) {
         >
           <Diamond fill="currentColor" size={10} />
           <span className="stage-summary">
-            <b>{seconds(boundary.phase, 4)} s</b>
+            <b>{seconds(boundary.phase, 4)}</b>
             {(!previous || atLeft) && !atRight ? ' 即将发生 · ' : ' · '}
             {text}
           </span>

@@ -6,6 +6,7 @@ import { facets, type Facet } from './triangles'
 import { sphereCuts, outline2 } from './compression'
 import {
   coil,
+  arcPoints,
   compressedSites,
   jointSites,
   pose,
@@ -265,7 +266,7 @@ export function spatialPainter(scene: Scene, space: SpatialGeometry, frame: Fram
   }
   function ground() {
     for (const surface of surfaces)
-      if (surface.source.thickness !== undefined) continue
+      if (surface.source.thickness !== undefined && surface.source.body) continue
       else if (surface.mesh) terrain(surface)
       else if (surface.closed) shell(surface)
       else plane(surface)
@@ -280,9 +281,39 @@ export function spatialPainter(scene: Scene, space: SpatialGeometry, frame: Fram
       }
     }
     for (const rope of ropes) {
+      const stroke = rope.loose ? '#be6c2e' : rope.elastic ? '#7950ce' : '#345882'
+      if (rope.path?.arcs.length) {
+        for (const a of rope.path.arcs) {
+          const center = V(...a.center)
+          const { u, v } = tangentBasis(V(...a.axis))
+          const ring = (r: number) =>
+            projectAll(
+              circle(64, (t) =>
+                plus(center, u, r * a.radius * Math.cos(t)).addScaledVector(v, r * a.radius * Math.sin(t)),
+              ),
+            )
+          const rim = ring(1)
+          poly(rim, gradient(rim, '#c0d4ed', '#6687af'), ink, 1.4)
+          poly(ring(0.83), '#ecf5ff', '#91a9c7')
+          poly(ring(0.61), '#d3e6f7', '#afc7dd')
+          poly(ring(0.28), '#688baf', '#375679')
+        }
+        for (const seg of rope.path.segments) {
+          const linePts = projectAll([V(...seg.a), V(...seg.b)])
+          line(linePts, '#ffffffd6', 5)
+          line(linePts, stroke, 2.7, rope.loose ? [5, 3] : [])
+        }
+        for (const a of rope.path.arcs) {
+          const arc = projectAll(arcPoints(a))
+          line(arc, '#ffffffd6', 5)
+          line(arc, stroke, 3, rope.loose ? [5, 3] : [])
+          for (const tangent of [arc[0], arc.at(-1)!]) disk(tangent, 3.2, '#fde098', stroke, 1.1)
+        }
+        continue
+      }
       const pts = projectAll(hangingRope(rope.points, rope.loose ? rope.slack : 0))
       line(pts, '#ffffffce', 4.6)
-      line(pts, rope.loose ? '#be6c2e' : '#345882', 2.5, rope.loose ? [5, 3] : [])
+      line(pts, stroke, 2.5, rope.loose ? [5, 3] : [])
       // A guide turning a taut rope back onto itself carries two strands.
       // Render them as a double stroke centred on the exact common path.
       if (!rope.loose)

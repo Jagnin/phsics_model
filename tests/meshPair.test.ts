@@ -384,15 +384,23 @@ test('双网格 P14 · 拒绝错误厚度和缺失载体，显式零厚度须改
   assert.throws(bad({ body: undefined }), /板厚|附着/)
   assert.throws(bad({ kind: 'plane' }), /板厚|附着/)
 })
-test('双网格 P15 · 拒绝同载体、自身互撞、两张厚板和错误端点顺序', () => {
+test('双网格 P15 · 两张厚板或刚体与厚板可以配对，拒绝同载体、自身互撞和不支持的端点', () => {
   const b = carrier('B', [0, 0, 0])
   assert.throws(() => solve(make(drop(), undefined, 1, plate(), { ...target(), body: 'A' })), /载体/)
-  assert.throws(() => solve(make(drop(), b, 1, plate(), { ...target(), thickness: 0.1 })), /板厚|零厚度/)
+  verify(make(drop(), b, 1, plate(), { ...target(), thickness: 0.1 }), {
+    'at.impact1': 0.475,
+    vy: 0,
+    vy2: -2,
+    Jn1: 2,
+    loss: 0,
+  })
   const s = make(drop(), b)
   s.pairs![0].b = '板'
   assert.throws(() => solve(s), /自己|自身/)
   s.pairs![0].a = 'B'
-  assert.throws(() => solve(s), /板厚|零厚度/)
+  verify(s, { 'at.impact1': 0.475, vy: 0, vy2: -2, Jn1: 2, loss: 0 })
+  s.pairs![0].a = '台'
+  assert.throws(() => solve(s), /板厚|载体/)
   s.pairs![0].a = '板'
   s.pairs![0].b = 'B'
   assert.throws(() => solve(s), /网格/)

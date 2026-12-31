@@ -8,6 +8,7 @@ export function solveModule(s: Scene): Solution {
   if (
     s.domain === 'dynamics' ||
     s.domain === 'spatial' ||
+    s.domain === 'fem' ||
     s.domain === 'field' ||
     s.domain === 'mechanism' ||
     !Object.hasOwn(solvers, s.domain)

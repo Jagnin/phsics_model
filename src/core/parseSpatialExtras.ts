@@ -13,7 +13,7 @@ function vector(source: string, direction = false) {
   const parts = m?.[1].split(',')
   const pattern = new RegExp('^' + number + '$', 'i')
   if (!m || !parts || parts.length !== 3 || parts.some((x) => !pattern.test(x)) || direction === !!m[2])
-    throw Error(direction ? '铰轴请用无量纲向量 (X,Y,Z) 表示。' : '请按 (X,Y,Z)m 给连接点的坐标。')
+    throw Error(direction ? '铰轴或轮轴请用无量纲向量 (X,Y,Z) 表示。' : '请按 (X,Y,Z)m 给连接点的坐标。')
   return parts.map((x) => Number(x) * (direction ? 1 : lengthUnit[m[2]])) as XYZ
 }
 function endpoint(part: string): RopePoint {
@@ -25,23 +25,83 @@ function endpoint(part: string): RopePoint {
   return { body: m[1] }
 }
 
+function splitFields(source: string) {
+  let begin = 0
+  const parts: string[] = [],
+    stack: string[] = []
+  for (const [i, c] of source.split('').entries()) {
+    if (c === '(' || c === '[') stack.push(c)
+    else if (c === ')' || c === ']') {
+      if (stack.pop() !== (c === ')' ? '(' : '[')) throw Error('绳路和关节的括号须成对使用。')
+    } else if (!stack.length && (c === ',' || c === '、')) {
+      parts.push(source.slice(begin, i))
+      begin = i + 1
+    }
+  }
+  if (stack.length) throw Error('绳路和关节缺少闭括号。')
+  return [...parts, source.slice(begin)]
+}
+function wheelOrPoint(token: string): RopePoint {
+  if (!/轮/.test(token)) return endpoint(token)
+  const m = token.match(/^(固定轮|定滑轮|固定滑轮|[A-J甲乙丙丁](?:质心)?滑轮)([^[]*)\[([^\[\]]+)\]$/)
+  if (!m) throw Error('请用“固定轮(0,2,0)m[半径0.5m,轴向(0,0,1),反绕]”或注明物体和局部轮心。')
+  const spec = splitFields(m[3])
+  const size = spec.find((v) => v.startsWith('半径')),
+    axis = spec.find((v) => /^(轴向|轮轴)/.test(v))
+  const direction = spec.find((v) => /^(正绕|反绕)$/.test(v))
+  if (spec.length !== 3 || !size || !axis || !direction)
+    throw Error('滑轮请各给一次半径、轴向、绕向（正绕或反绕）。不支持轮槽摩擦或绕多圈。')
+  const node: RopePoint = {
+    radius: metres(size.replace(/^半径[为=:]?/, '')),
+    axis: vector(axis.replace(/^(轴向|轮轴)[为=:]?/, ''), true),
+    sense: direction === '正绕' ? 1 : -1,
+  }
+  if (/^(固定|定滑)/.test(m[1])) node.anchor = vector(m[2])
+  else {
+    node.body = m[1][0]
+    if (m[1].includes('质心')) {
+      if (m[2]) throw Error('质心滑轮不能重复给出局部偏移。')
+    } else node.local = vector(m[2])
+  }
+  return node
+}
+function ropeLength(value: string) {
+  if (!value.includes('π')) return metres(value)
+  // Small unit-bearing grammar, never evaluate input as an expression.
+  const m = value.match(
+    /^\((\d+(?:\.\d+)?)\+(\d+(?:\.\d+)?)?π(?:\/(\d+(?:\.\d+)?))?\)(m|mm|cm|米|毫米|厘米)$/,
+  )
+  if (!m || m[3] === '0') throw Error('含圆弧的长度可写 (4+0.5π)m 或 (4+π/2)m。')
+  return (Number(m[1]) + (Math.PI * Number(m[2] ?? 1)) / Number(m[3] ?? 1)) * lengthUnit[m[4]]
+}
 // Each route or joint occupies one punctuation-delimited clause. Preserve the
 // unconsumed text so the general quantity scanner can reject extra conditions.
 function constraints(source: string) {
   const ropes: Rope3[] = [],
-    joints: Joint3[] = []
+    joints: Joint3[] = [],
+    fit: number[] = []
   const clean = source.replace(/[^;。]+/g, (clause) => {
-    const m = clause.match(/^(绳路|铰链|球铰|定长连杆)(?::|为|连接|=)?(.+)$/)
+    const m = clause.match(/^(绳路|弹性绳路|铰链|球铰|定长连杆)(?::|为|连接|=)?(.+)$/)
     if (!m) return clause
-    const [path, ...fields] = m[2].split(/,(?![^()]*\))/)
-    const ends = path.split(/→|->|与|和/).map(endpoint)
-    if (m[1] === '绳路') {
-      if (fields.length !== 1 || !fields[0].startsWith('绳长'))
+    const [path, ...fields] = splitFields(m[2])
+    const rope = m[1].endsWith('绳路')
+    const ends = path.split(/→|->|与|和/).map(rope ? wheelOrPoint : endpoint)
+    if (rope) {
+      const len = fields.find((v) => /^(绳长|原长|初始刚好绷紧|初始恰好绷紧)/.test(v))
+      const spring = fields.find((v) => /^(?:整体)?劲度系数/.test(v))
+      if (!len || fields.length !== (spring ? 2 : 1))
         throw Error('请在每条绳路后指定绳长，例如“绳路：A质心→固定点(0,1,0)m，绳长1m”。')
+      const k = spring?.match(new RegExp('^(?:整体)?劲度系数[为=:]?(' + number + ')N/m$'))
+      if (!k && (spring || m[1] === '弹性绳路' || len.startsWith('原长')))
+        throw Error('弹性绳请写明整体劲度系数，单位 N/m。')
+      const exact = /^初始(?:刚好|恰好)绷紧$/.test(len)
+      if (exact && spring) throw Error('弹性绳须给出实际原长。')
+      if (exact) fit.push(ropes.length)
       ropes.push({
         id: '绳路' + (ropes.length + 1),
         points: ends,
-        length: metres(fields[0].replace(/^绳长[为=:]?/, '')),
+        length: exact ? 0 : ropeLength(len.replace(/^(绳长|原长)[为=:]?/, '')),
+        ...(k ? { k: Number(k[1]) } : {}),
       })
     } else {
       if (ends.length !== 2 || !ends[0].body) throw Error('关节须给出两个端点，第一端要连接物体。')
@@ -66,12 +126,12 @@ function constraints(source: string) {
     }
     return ''
   })
-  return { clean, ropes, joints }
+  return { clean, ropes, joints, fit }
 }
 
 export function spatialExtras(text: string) {
   const start = text.search(/求|计算|问|试确定/)
-  const { clean, ropes, joints } = constraints(start < 0 ? text : text.slice(0, start))
+  const { clean, ropes, joints, fit } = constraints(start < 0 ? text : text.slice(0, start))
   const tail = start < 0 ? '' : text.slice(start)
   let head = clean
   function scalar(label: string, unit: string) {
@@ -111,5 +171,5 @@ export function spatialExtras(text: string) {
     throw Error('材料接触请单独注明线性压缩或赫兹压缩，并给出刚度、阻尼系数和压缩上限。')
   if (/绳|铰|关节|连杆|锚点|固定点|局部点/.test(head))
     throw Error('请把绳路或关节单独写成一句，明确各端点和几何条件，或用空间模型表单搭建。')
-  return { raw: head + tail, ropes, joints, material, rollingResistance }
+  return { raw: head + tail, ropes, joints, material, rollingResistance, fit }
 }

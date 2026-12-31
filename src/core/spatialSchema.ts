@@ -136,7 +136,7 @@ export function validateSpatial(s: Scene) {
     reserve(r.id)
     vector(r.origin, r.id + ' 基准点')
     if (r.thickness !== undefined) {
-      guard(r.kind === 'mesh' && r.body !== undefined, '板厚仅用于附着在刚体上的三角网格。')
+      guard(r.kind === 'mesh', '板厚仅用于三角网格。')
       scalar(r.thickness, '网格板厚（m）', 1e-5, 100)
     }
     if (r.kind === 'mesh') {
@@ -177,7 +177,12 @@ export function validateSpatial(s: Scene) {
   let count = 0
   for (const p of pairs) {
     fields(p, 'a b mu muStatic restitution rollingResistance material')
-    const panel = surfaces.find((r) => r.id === p.a && r.thickness !== undefined)
+    const panel = surfaces.find((r) => r.id === p.a)
+    if (panel)
+      guard(
+        panel.kind === 'mesh' && panel.thickness !== undefined && panel.body !== undefined,
+        '第一接触对象 a 须为刚体或有板厚且附着于载体的网格。',
+      )
     const a = body(panel?.body ?? p.a),
       s = surfaces.find((r) => r.id === p.b)
     guard(p.a !== p.b, '不能对自己设置接触。')
@@ -187,9 +192,8 @@ export function validateSpatial(s: Scene) {
     scalar(p.restitution, '恢复系数', 0, 1)
     scalar(p.mu, '动摩擦因数', 0, 5)
     if (p.muStatic !== undefined) scalar(p.muStatic, '最大静摩擦因数', p.mu, 5)
-    guard(s?.thickness === undefined, '带板厚的网格请作为第一接触对象 a，第二对象 b 请选零厚度网格。')
     if (panel) {
-      guard(s?.kind === 'mesh', '有板厚的随动网格须与另一张零厚度网格配对。')
+      guard(s?.kind === 'mesh', '有板厚的随动网格须与另一张网格配对。')
       guard(s.body !== a.id, '两个网格不能共用同一载体。')
       guard(p.material === undefined, '双网格接触暂不支持材料压缩。')
       count++

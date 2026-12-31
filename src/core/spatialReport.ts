@@ -37,7 +37,7 @@ const whole: Definitions = {
   t: ['观察时间', 't', 's'],
   Ktotal: ['系统总动能', 'K', 'J'],
   energy: ['机械能', 'E', 'J'],
-  Us: ['弹性势能', 'Uₛ', 'J'],
+  Us: ['弹簧势能', 'Uₛ', 'J'],
   W: ['外力、力矩与外加冲量做功', 'W', 'J'],
   Q: ['滑动摩擦生热', 'Q', 'J'],
   loss: ['冲击损失', 'ΔE', 'J'],
@@ -90,13 +90,22 @@ export function spatialReport(w: Space, frames: Frame[], stages: Stage[], pendin
     if (p.rollingResistance !== undefined)
       define({ rollingM: ['滚阻力矩大小之和', 'Mᵣ', 'N·m'] }, label, String(i + 1))
   })
-  s.ropes?.forEach((r, i) =>
+  if (s.ropes?.some((r) => r.k)) define({ Urope: ['绳的总弹性势能', 'Uᵣ', 'J'] })
+  s.ropes?.forEach((r, i) => {
     define(
-      { tension: ['张力', 'T', 'N'], slack: ['余绳', 'Δℓ', 'm'], ropeJ: ['最近张力冲量', 'Jₜ', 'N·s'] },
+      {
+        tension: ['张力', 'T', 'N'],
+        slack: ['余绳', 'Δℓ', 'm'],
+        ropeJ: ['最近张力冲量', 'Jₜ', 'N·s'],
+        path: ['绳路几何长度', 'ℓ', 'm'],
+        wrap: ['总包角', 'θ', 'rad'],
+      },
       r.id + ' ',
       String(i + 1),
-    ),
-  )
+    )
+    if (r.k)
+      define({ stretch: ['伸长量', 'Δx', 'm'], ropeU: ['弹性势能', 'Uᵣ', 'J'] }, r.id + ' ', String(i + 1))
+  })
   s.joints?.forEach((j, i) =>
     define(
       { jointF: ['关节反力大小', 'R', 'N'], jointM: ['约束力偶大小', 'M', 'N·m'] },
@@ -164,26 +173,90 @@ export function spatialReport(w: Space, frames: Frame[], stages: Stage[], pendin
           '。球铰保持两端重合，铰链仅允许绕共同轴相对转动，连杆保持两端距离。按作用点计算力矩。',
         formula: tex`\mathbf v_P=\mathbf v_C+\boldsymbol\omega\times \mathbf r,\quad\boldsymbol\tau_C=\mathbf r\times\mathbf R+\mathbf M`,
       })
-    if (s.ropes?.length)
+    if (!i)
+      for (const path of f.ropePaths ?? []) {
+        if (!path.arcs.length) continue
+        const arc = path.arcs.reduce((sum, v) => sum + v.radius * v.angle, 0)
+        steps.push({
+          time: 0,
+          title: '确定 ' + path.id + ' 的切点和包角',
+          text:
+            path.arcs
+              .map(
+                (a) =>
+                  '第 ' +
+                  (a.point + 1) +
+                  ' 个绳路点的切入点为 ' +
+                  triple(a.start) +
+                  ' m，切出点为 ' +
+                  triple(a.end) +
+                  ' m。半径 ' +
+                  num(a.radius) +
+                  ' m，沿给定方向绕过 ' +
+                  num(a.angle) +
+                  ' rad',
+              )
+              .join('。') +
+            '。直线段合计 ' +
+            num(path.length - arc) +
+            ' m，圆弧合计 ' +
+            num(arc) +
+            ' m。沿切线施力，同轮两侧张力对轴心的力矩抵消。',
+          formula: tex`\ell=\sum_i d_i+\sum_j R_j\theta_j \approx ${val(path.length - arc)}+${val(arc)}=${val(path.length)}\,\mathrm m`,
+        })
+      }
+    if (s.ropes?.some((r) => !r.k))
       steps.push({
         time: stage.start,
         title: '联立各段绳长与张力',
         text:
           s.ropes
-            .map(
-              (r, k) =>
-                r.id +
-                ' 共 ' +
-                (r.points.length - 1) +
-                ' 段，当前余长 ' +
-                num(f.values['slack' + (k + 1)]) +
-                ' m，张力 ' +
-                num(f.values['tension' + (k + 1)]) +
-                ' N',
+            .map((r, k) =>
+              r.k
+                ? ''
+                : r.id +
+                  ' 的几何路径长 ' +
+                  num(f.values['path' + (k + 1)]) +
+                  ' m，当前余长 ' +
+                  num(f.values['slack' + (k + 1)]) +
+                  ' m，张力 ' +
+                  num(f.values['tension' + (k + 1)]) +
+                  ' N',
             )
+            .filter(Boolean)
             .join('。') + '。若有余长，张力为零。移动导向点受到两段绳的合力。',
-        formula: tex`s=L-\sum_i\|\mathbf p_{i+1}-\mathbf p_i\|\geq0,\quad T\geq0,\quad sT=0`,
+        formula: tex`s=L-\ell\geq0,\quad T\geq0,\quad sT=0`,
       })
+    if (s.ropes?.some((r) => r.k)) {
+      steps.push({
+        time: stage.start,
+        title: '由整根绳的伸长量求张力',
+        text:
+          s.ropes
+            .flatMap((r, k) =>
+              r.k
+                ? [
+                    r.id +
+                      ' 原长 ' +
+                      num(r.length) +
+                      ' m，当前路径长 ' +
+                      num(f.values['path' + (k + 1)]) +
+                      ' m，伸长 ' +
+                      num(f.values['stretch' + (k + 1)]) +
+                      ' m。整体劲度系数为 ' +
+                      num(r.k) +
+                      ' N/m，张力为 ' +
+                      num(f.values['tension' + (k + 1)]) +
+                      ' N，弹性势能为 ' +
+                      num(f.values['ropeU' + (k + 1)]) +
+                      ' J',
+                  ]
+                : [],
+            )
+            .join('。') + '。绳子只能拉，不能推。松弛时张力和储能都为零。',
+        formula: tex`x=\max(0,\ell-L_0),\quad T=kx,\quad U_r=\tfrac12 kx^2`,
+      })
+    }
     if (stage.ruleIds?.some((x) => /^(compress|peak)\d+$/.test(x)))
       steps.push({
         time: stage.start,
@@ -351,8 +424,17 @@ export function spatialReport(w: Space, frames: Frame[], stages: Stage[], pendin
       '只计算指定接触对。未设材料的接触采用刚性瞬时碰撞。冗余接触的单点分力可能不唯一，读数显示各点大小之和，滑速仅统计持续受压点。',
     )
   if (s.bodies.some((b) => b.probes)) notes.push('自定义探针代替外形接触，只在指定球端或点上检测。')
-  if (s.ropes?.length)
-    notes.push('轻绳无质量、不可伸长。导向点无摩擦且忽略半径，沿程张力相同。松绳曲线仅示意余长。')
+  if (s.ropes?.length) {
+    notes.push(
+      '绳子无质量，沿程张力相同。未给劲度系数的绳不可伸长，绷紧时按非弹性约束处理。松绳下垂形状仅供示意。',
+    )
+    if (s.ropes.some((r) => r.k))
+      notes.push('弹性绳用整根绳的劲度系数，只在伸长时受力。忽略绳内阻尼和应力波传播。')
+    if (s.ropes.some((r) => r.points.some((p) => p.radius)))
+      notes.push(
+        '滑轮采用光滑圆槽，绳可沿槽滑动，不规定轮的自转速度。路径按给定绕向计算，无半径的导向点按折线处理。',
+      )
+  }
   if (s.pairs?.some((p) => p.material))
     notes.push(
       '用局部法向压缩描述形变。画面只示意接触变形，未求材料内部应力。瞬时碰撞组数不含有限时长的材料接触。',
@@ -373,6 +455,17 @@ export function spatialReport(w: Space, frames: Frame[], stages: Stage[], pendin
               label: '绳路与关节',
               detail:
                 '绳长超限量、关节位置和速度偏差的最大绝对值（SI）为 ' + w.maxRigError.toExponential(2) + '。',
+            },
+          ]
+        : []),
+      ...(s.ropes?.length
+        ? [
+            {
+              label: '绳长与张力校验',
+              detail:
+                '由每帧切点重建直线段和圆弧，核对长度、两侧张力做功与单侧受力条件。最大归一化偏差 ' +
+                w.maxRopeError.toExponential(2) +
+                '。',
             },
           ]
         : []),

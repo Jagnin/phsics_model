@@ -133,13 +133,14 @@ test('离线图片和手写预览没有发起解析请求', async ({ page: p }) 
   expect(calls).toEqual([])
 })
 test('所有离线示例都能从模型库载入，图形与公式有效', async ({ page: p }) => {
+  test.setTimeout(75000)
   for (const [i, ex] of examples.entries()) {
     await btn(p, '模型库').click()
     await p.locator('.library>button').nth(i).click()
     await expect(p.locator('h1')).toHaveText(ex.title)
     await expect(p.locator('.results')).toBeVisible()
     await expect(p.locator('.katex-error')).toHaveCount(0)
-    if (['field', 'dynamics', 'collision', 'circular', 'mechanism', 'spatial'].includes(ex.domain)) {
+    if (['field', 'dynamics', 'collision', 'circular', 'mechanism', 'spatial', 'fem'].includes(ex.domain)) {
       await expect(canvas(p)).toBeVisible()
       const { frames } = solve(ex)
       const end = frames.at(-1)!.t

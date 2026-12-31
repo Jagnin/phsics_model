@@ -1,6 +1,8 @@
 import { solveInverse } from './inverse'
 import { solveMechanism } from './mechanism'
 import { solveSpatial } from './spatial'
+import { solveFem } from './fem'
+import { femExamples } from './femExamples'
 import { staged } from './stageSchema'
 import { stageExamples } from './stageExamples'
 import { mechanismExamples } from './mechanismExamples'
@@ -34,6 +36,7 @@ const reverse: Scene = {
 export const examples: Scene[] = [
   intro,
   ...spatialExamples,
+  ...femExamples,
   ...mechanismExamples,
   ...stageExamples,
   ...dynamicsExamples,
@@ -61,13 +64,41 @@ export function fmt(x: number, digits = 3) {
 function ensure(ok: boolean, err: string) {
   if (!ok) throw new Error(err)
 }
+function auditFem(scene: Scene, frame: Frame) {
+  const data = frame.fem,
+    model = scene.fem!
+  if (!data) throw Error('缺少有限元场数据。')
+  for (const vectors of [data.displacements, data.forces, data.reactions]) {
+    ensure(
+      vectors.length === model.nodes.length &&
+        vectors.every((v) => v.length === 3 && v.every(Number.isFinite)),
+      '节点数据与有限元模型不符。',
+    )
+  }
+  ensure(
+    data.elements.length === model.elements.length &&
+      data.elements.every(
+        (e) =>
+          [e.strain, e.stress, e.plasticStrain].every((t) => t.length === 6 && t.every(Number.isFinite)) &&
+          [e.mises, e.eqPlastic].every((x) => Number.isFinite(x) && x >= 0),
+      ),
+    '单元张量与有限元模型不符。',
+  )
+  for (const [key, peak] of Object.entries({
+    uMax: Math.max(...data.displacements.map((d) => Math.hypot(...d))),
+    misesMax: Math.max(...data.elements.map((e) => e.mises)),
+    plasticMax: Math.max(...data.elements.map((e) => e.eqPlastic)),
+  })) {
+    ensure(Math.abs(peak - frame.values[key]) <= 1e-10 * Math.max(1, peak), '云图与实时读数不一致。')
+  }
+}
 export function audit(scene: Scene, s: Solution) {
   ensure(!!s.metrics.length && !!s.steps.length && !!s.checks.length, '缺少可核对的计算过程。')
   ensure(
     s.metrics.every((m) => Number.isFinite(m.value)),
     '计算结果超出数值范围。',
   )
-  const dynamic = ['dynamics', 'collision', 'circular', 'field', 'mechanism', 'spatial'].includes(
+  const dynamic = ['dynamics', 'collision', 'circular', 'field', 'mechanism', 'spatial', 'fem'].includes(
     scene.domain,
   )
   if (!dynamic) return
@@ -101,6 +132,7 @@ export function audit(scene: Scene, s: Solution) {
   for (const f of frames) {
     ensure(Number.isFinite(f.t) && f.t > prior, '采样时间必须严格递增。')
     prior = f.t
+    if (scene.domain === 'fem') auditFem(scene, f)
     ensure(f.bodies.length === scene.bodies.length, '采样对象数量与模型不符。')
     ensure(Object.values(f.values).every(Number.isFinite), '实时读数异常。')
     f.bodies.forEach((b, i) => {
@@ -138,19 +170,21 @@ export function solve(input: unknown): Solution {
   const scene = validate(input)
   const inverse = scene.displacement !== undefined || scene.finalSpeed !== undefined
   const result =
-    scene.domain === 'spatial'
-      ? solveSpatial(scene)
-      : scene.domain === 'mechanism'
-        ? solveMechanism(scene)
-        : scene.domain === 'dynamics'
-          ? staged(scene)
-            ? solveStages(scene)
-            : inverse
-              ? solveInverse(scene)
-              : solveDynamics(scene)
-          : scene.domain === 'field'
-            ? solveField(scene)
-            : solveModule(scene)
+    scene.domain === 'fem'
+      ? solveFem(scene)
+      : scene.domain === 'spatial'
+        ? solveSpatial(scene)
+        : scene.domain === 'mechanism'
+          ? solveMechanism(scene)
+          : scene.domain === 'dynamics'
+            ? staged(scene)
+              ? solveStages(scene)
+              : inverse
+                ? solveInverse(scene)
+                : solveDynamics(scene)
+            : scene.domain === 'field'
+              ? solveField(scene)
+              : solveModule(scene)
   audit(scene, result)
   if (scene.targets?.length) prioritized(scene, result.metrics)
   return {

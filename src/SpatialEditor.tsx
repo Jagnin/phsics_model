@@ -268,7 +268,7 @@ function SurfaceForm({ s, index }: { s: Scene; index: number }) {
             </select>
           </label>
         )}
-        {kind === 'mesh' && carrier && (
+        {kind === 'mesh' && (
           <label>
             网格板厚 (m)
             <input
@@ -291,19 +291,12 @@ function SurfaceForm({ s, index }: { s: Scene; index: number }) {
       {kind === 'mesh' && carrier !== (v?.body ?? '') && (
         <p>切换载体时保留原点和顶点的数值，请按新坐标系核对位置。</p>
       )}
-      {kind === 'mesh' &&
-        (carrier ? (
-          <p>
-            仅与另一张网格碰撞时，给第一张随动网格填板厚，范围为 0.00001 至 100
-            m。每片沿法向两侧各增加半个板厚。第二张网格留空，使用双面零厚度。
-          </p>
-        ) : (
-          <p>
-            {thickness
-              ? '解除载体后，保存时会同时移除板厚。'
-              : '固定网格为双面零厚度。选择载体后可以设置板厚。'}
-          </p>
-        ))}
+      {kind === 'mesh' && (
+        <p>
+          可为两张网格分别设置板厚，范围 0.00001 至 100
+          m。每片沿法向向两侧各扩展一半，留空表示双面薄片。固定网格也适用。
+        </p>
+      )}
       {kind === 'mesh' && <MeshEditor record={v} />}
       {vector('origin', names[kind], 'm', v?.origin)}
       {kind !== 'sphere' &&
@@ -323,8 +316,8 @@ function SurfaceForm({ s, index }: { s: Scene; index: number }) {
       <p>
         {kind === 'mesh'
           ? carrier && thickness
-            ? '在「接触物体」中选这张有厚度的网格，接触对象选另一张零厚度网格。'
-            : '球、长方体和凸多面体可直接与零厚度网格接触。'
+            ? '两网格互撞时，在「接触物体」中选这张厚板，再选另一张固定网格或不同载体的网格。'
+            : '球、长方体和凸多面体可直接与三角网格接触。'
           : kind === 'plane'
             ? '正法向指向允许物体运动的一侧。'
             : kind === 'paraboloid'
@@ -348,11 +341,11 @@ function setSurface(s: Scene, i: number, d: FormData) {
       if (s.pairs?.some((p) => p.a === carrier && p.b === v.id))
         throw Error('载体不能与自身网格接触，请先移除这对接触或更换载体。')
       v.body = carrier
-      if (text(d, 'thickness')) {
-        const t = Number(d.get('thickness'))
-        if (!(t >= 1e-5 && t <= 100)) throw Error('网格板厚需在 0.00001 至 100 m 之间。零厚度请留空。')
-        v.thickness = t
-      }
+    }
+    if (text(d, 'thickness')) {
+      const t = Number(d.get('thickness'))
+      if (!(t >= 1e-5 && t <= 100)) throw Error('网格板厚需在 0.00001 至 100 m 之间。零厚度请留空。')
+      v.thickness = t
     }
   } else if (kind !== 'plane') v.radius = Number(d.get('radius'))
   if (kind === 'torus') {
@@ -370,21 +363,19 @@ function setSurface(s: Scene, i: number, d: FormData) {
   ;(s.surfaces ??= [])[i] = v
   for (const p of s.pairs ?? []) {
     if (p.a !== v.id && p.b !== v.id) continue
-    if (p.a === v.id && v.thickness === undefined)
+    if (p.a === v.id && (!v.body || v.thickness === undefined))
       throw Error('这张网格已作为碰撞的第一方，请保留载体和板厚，或先移除接触对。')
-    if (p.b === v.id && v.thickness !== undefined)
-      throw Error('有板厚的网格不能作为第二方，请先移除原接触对。')
     if (!partners(s, p.a).some((q) => q.id === p.b))
-      throw Error('网格碰撞的第二方要用零厚度网格，两张网格不能属于同一载体。')
+      throw Error('网格碰撞的第二方应为另一张网格，两张网格不能属于同一载体。')
   }
 }
 
 function plates(s: Scene) {
-  return (s.surfaces ?? []).filter((v) => v.kind === 'mesh' && v.thickness !== undefined)
+  return (s.surfaces ?? []).filter((v) => v.kind === 'mesh' && v.body && v.thickness !== undefined)
 }
 function partners(s: Scene, a: string) {
   const plate = plates(s).find((v) => v.id === a)
-  const surfaces = (s.surfaces ?? []).filter((v) => v.thickness === undefined)
+  const surfaces = s.surfaces ?? []
   if (plate) return surfaces.filter((v) => v.kind === 'mesh' && v.body !== plate.body)
   return [...surfaces.filter((v) => v.body !== a), ...s.bodies.filter((b) => b.id !== a)]
 }
@@ -415,7 +406,7 @@ function PairForm({ s, index }: { s: Scene; index: number }) {
         <label>
           接触对象
           <select name="b" key={a} defaultValue={p?.b} required>
-            {!options.length && <option value="">请先添加零厚度网格</option>}
+            {!options.length && <option value="">请先添加另一张网格</option>}
             {options.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.id} · {'solid' in b ? '物体' : 'body' in b && b.body ? '跟随 ' + b.body : '曲面'}
@@ -427,7 +418,7 @@ function PairForm({ s, index }: { s: Scene; index: number }) {
       {plate && (
         <p>
           {plate.id} 的接触力和力矩传给 {plate.body}
-          。第二方须为固定或跟随其他物体的零厚度网格。网格之间仅支持刚性碰撞。
+          。第二方须为固定或跟随其他物体的网格，两张网格的厚度可以不同。网格之间仅支持刚性碰撞。
         </p>
       )}
       <label>
@@ -475,7 +466,7 @@ function PairForm({ s, index }: { s: Scene; index: number }) {
       )}
       {!plate && (
         <p>
-          实心球可与刚体、固定曲面或零厚度随动网格接触。长方体和凸多面体可相互接触，也能直接放在平面和零厚度网格上。侧放圆柱对平面使用两端轮缘最低点，平端着地请在
+          实心球可与刚体、固定曲面或随动网格接触。长方体和凸多面体可相互接触，也能直接放在平面和网格上。侧放圆柱对平面使用两端轮缘最低点，平端着地请在
           JSON 中配置局部探针。
         </p>
       )}
@@ -492,7 +483,7 @@ function setPair(s: Scene, i: number, d: FormData) {
   if (text(d, 'muStatic')) p.muStatic = Number(text(d, 'muStatic'))
   const law = text(d, 'law')
   if (!partners(s, p.a).some((v) => v.id === p.b))
-    throw Error('请核对接触双方。网格之间需要一张有板厚的随动网格和另一张零厚度网格。')
+    throw Error('请核对接触双方。网格之间需要一张有板厚的随动网格和另一张网格。')
   if (plates(s).some((v) => v.id === p.a) && law && law !== 'rigid') throw Error('网格之间不支持材料压缩。')
   if (law === 'hertz' || law === 'linear')
     p.material = {
@@ -603,6 +594,12 @@ function Settings({ s }: { s: Scene }) {
   })
   s.ropes?.forEach((r, i) => {
     choices.set('tension' + (i + 1), r.id + ' · 绳张力')
+    choices.set('path' + (i + 1), r.id + ' · 绳路长度')
+    if (r.points.some((p) => p.radius)) choices.set('wrap' + (i + 1), r.id + ' · 总包角')
+    if (r.k) {
+      choices.set('stretch' + (i + 1), r.id + ' · 绳伸长量')
+      choices.set('ropeU' + (i + 1), r.id + ' · 绳弹性势能')
+    }
     choices.set('slack' + (i + 1), r.id + ' · 松弛量')
     choices.set('ropeJ' + (i + 1), r.id + ' · 最近张力冲量')
   })
@@ -799,8 +796,10 @@ export function SpatialEditor({ json, update, onEditing }: Props) {
     })),
     ropes: (s.ropes ?? []).map((r) => ({
       id: r.id,
-      label: '绳长 ' + r.length + ' m',
-      detail: r.points.map((p) => p.body ?? '固定点').join(' → '),
+      label: (r.k ? '弹性绳原长 ' : '绳长 ') + r.length + ' m' + (r.k ? ' · ' + r.k + ' N/m' : ''),
+      detail: r.points
+        .map((p) => (p.body ?? '固定点') + (p.radius ? ' 轮半径 ' + p.radius + ' m' : ''))
+        .join(' → '),
       icon: Route,
     })),
     joints: (s.joints ?? []).map((j) => ({
@@ -888,7 +887,7 @@ export function SpatialEditor({ json, update, onEditing }: Props) {
             </div>
           ))}
           {noPair ? (
-            <p>请先添加固定曲面或第二个物体。载体不能与自身网格配对。有板厚的网格需要另一张零厚度网格。</p>
+            <p>请先添加固定曲面或第二个物体。载体不能与自身网格配对。有板厚的网格需要另一张网格。</p>
           ) : (
             tab !== 'settings' && (
               <button className="space-add" onClick={() => open(data.length)}>

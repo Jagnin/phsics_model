@@ -26,6 +26,8 @@ import { Graph } from './charts'
 import { StageStrip } from './scene/StageStrip'
 import { progressFor, scrubTime, stageRanges, seriesName } from './scene/timeline'
 import './timeline.css'
+import { defaults, femGeometry, paintFem, pickFace, type Painted } from './scene/femView'
+import { FemInspector, FieldLegend } from './FemInspector'
 
 const layerNames: Record<keyof Layers, string> = {
   force: '受力',
@@ -105,11 +107,15 @@ export default function SceneView(props: Props) {
   const nextBody = (camera.follow ?? -1) + 1
   const [front, setFront] = useState(false)
   const canvas = useRef<HTMLCanvasElement>(null)
-  const geom = useMemo(() => (live ? geometry(scene, result) : null), [scene, result, live])
+  const fem = useMemo(() => (scene.fem ? femGeometry(scene.fem, result) : null), [scene, result])
+  const [options, setOptions] = useState(defaults)
+  const drawn = useRef<Painted[]>([])
+  const tap = useRef<{ x: number; y: number } | undefined>(undefined)
+  const geom = useMemo(() => (live && !fem ? geometry(scene, result) : null), [scene, result, live, fem])
   const [size, resize] = useState(0)
   const [grabbing, setGrabbing] = useState(false)
   const pointers = useRef(new Map<number, { x: number; y: number }>())
-  const pace = end > 25 ? end / 10 : end < 0.45 ? end / 2 : 1
+  const pace = fem ? end / 6 : end > 25 ? end / 10 : end < 0.45 ? end / 2 : 1
   const mobileLayers = Object.keys(layerNames) as (keyof Layers)[]
   const hasForces = useMemo(
     () =>
@@ -122,8 +128,9 @@ export default function SceneView(props: Props) {
     [frames, scene],
   )
   const movingMetrics = metrics.filter((m) => frame && Object.hasOwn(frame.values, m.key))
-  const summary =
-    scene.domain === 'circular'
+  const summary = fem
+    ? ['misesMax', 'uMax', 'plasticMax'].flatMap((k) => movingMetrics.filter((m) => m.key === k))
+    : scene.domain === 'circular'
       ? ['vx', 'vy', 'a'].map((key) => metrics.find((m) => m.key === key)!)
       : scene.domain === 'field'
         ? metrics.filter((m) => ['x', 'y', 'v'].includes(m.key.split('.').at(-1)!)).slice(0, 3)
@@ -156,8 +163,13 @@ export default function SceneView(props: Props) {
     }
   }, [live])
   useLayoutEffect(() => {
+    if (canvas.current && fem && frame?.fem) {
+      drawn.current = paintFem(canvas.current, fem, frame.fem, camera, options)
+      canvas.current.dataset.frame = String(index)
+      canvas.current.dataset.t = String(frame.t)
+    }
     if (canvas.current && geom) render(canvas.current, geom, index, camera, layers)
-  }, [index, camera, layers, geom, size])
+  }, [index, camera, layers, geom, size, fem, frame, options])
   useEffect(() => {
     if (!playing || !end || !frame) return
     const start = performance.now(),
@@ -194,14 +206,15 @@ export default function SceneView(props: Props) {
         'scene panel' +
         (expanded ? ' expanded' : '') +
         (staged ? ' with-stages' : '') +
-        (spatial || scene.domain === 'mechanism' ? ' machinery' : '')
+        (spatial || scene.domain === 'mechanism' ? ' machinery' : '') +
+        (fem ? ' fem-scene' : '')
       }
       aria-label="物理场景"
     >
       <div className={'world' + (!live ? ' flat' : '')}>
         <div className="world-title">
           {live ? <Box /> : <Waypoints />}
-          {live ? '三维场景' : '实验示意图'}
+          {fem ? '有限元云图' : live ? '三维场景' : '实验示意图'}
         </div>
         <div className="view-tools">
           {live && (
@@ -257,6 +270,7 @@ export default function SceneView(props: Props) {
               aria-label="交互式三维实验，拖动旋转，滚轮或双指缩放"
               style={{ cursor: grabbing ? 'grabbing' : 'grab' }}
               onPointerDown={(e) => {
+                tap.current = pointers.current.size ? undefined : { x: e.clientX, y: e.clientY }
                 e.currentTarget.setPointerCapture(e.pointerId)
                 pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
                 setGrabbing(true)
@@ -266,6 +280,8 @@ export default function SceneView(props: Props) {
                 if (!p) return
                 const x = e.clientX,
                   y = e.clientY
+                if (tap.current && Math.hypot(x - tap.current.x, y - tap.current.y) > 4)
+                  tap.current = undefined
                 const other = [...pointers.current.entries()].find(([id]) => id !== e.pointerId)?.[1]
                 if (other) {
                   const k =
@@ -277,37 +293,51 @@ export default function SceneView(props: Props) {
                   setCamera((v) => ({
                     ...v,
                     yaw: v.yaw - (x - p.x) * 0.009,
-                    pitch: Math.min(1.47, Math.max(spatial ? -1.47 : 0, v.pitch + (y - p.y) * 0.008)),
+                    pitch: Math.min(1.47, Math.max(spatial || fem ? -1.47 : 0, v.pitch + (y - p.y) * 0.008)),
                   }))
                 }
                 pointers.current.set(e.pointerId, { x, y })
               }}
-              onPointerUp={(e) => release(e.pointerId)}
+              onPointerUp={(e) => {
+                if (fem && tap.current) {
+                  const b = e.currentTarget.getBoundingClientRect()
+                  setOptions({
+                    ...options,
+                    selected: pickFace(drawn.current, { x: e.clientX - b.left, y: e.clientY - b.top }),
+                  })
+                }
+                tap.current = undefined
+                release(e.pointerId)
+              }}
               onPointerCancel={(e) => release(e.pointerId)}
               onLostPointerCapture={(e) => release(e.pointerId)}
             />
-            <div className="layers">
-              {mobileLayers.map((k) => {
-                if (
-                  k === 'spin' &&
-                  !spatial &&
-                  (scene.domain !== 'mechanism' || !scene.bodies.some((b) => b.shape || b.inertia))
-                )
-                  return null
-                if (k === 'force' && !hasForces) return null
-                if (k === 'acceleration' && scene.domain === 'collision') return null
-                return (
-                  <button
-                    key={k}
-                    onClick={() => setLayers({ ...layers, [k]: !layers[k] })}
-                    aria-pressed={layers[k]}
-                  >
-                    <span>{layers[k] && <Check strokeWidth={3.4} size={11} />}</span>
-                    {layerNames[k]}
-                  </button>
-                )
-              })}
-            </div>
+            {fem ? (
+              <FieldLegend g={fem} frame={frame.fem!} options={options} update={setOptions} />
+            ) : (
+              <div className="layers">
+                {mobileLayers.map((k) => {
+                  if (
+                    k === 'spin' &&
+                    !spatial &&
+                    (scene.domain !== 'mechanism' || !scene.bodies.some((b) => b.shape || b.inertia))
+                  )
+                    return null
+                  if (k === 'force' && !hasForces) return null
+                  if (k === 'acceleration' && scene.domain === 'collision') return null
+                  return (
+                    <button
+                      key={k}
+                      onClick={() => setLayers({ ...layers, [k]: !layers[k] })}
+                      aria-pressed={layers[k]}
+                    >
+                      <span>{layers[k] && <Check strokeWidth={3.4} size={11} />}</span>
+                      {layerNames[k]}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
             {spatial && (target || contactModes.length > 0) && (
               <div className={'spatial-contact' + (contactModes.includes('碰撞') ? ' impact' : '')}>
                 {[target ? '跟随 ' + target.id : '', ...contactModes].filter(Boolean).join(' · ')}
@@ -338,7 +368,7 @@ export default function SceneView(props: Props) {
             ) : (
               <div className="world-hint">
                 <MousePointer2 size={13} />
-                拖动旋转 · 滚轮缩放
+                {fem ? '点击单元查看 · 拖动旋转' : '拖动旋转 · 滚轮缩放'}
               </div>
             )}
           </>
@@ -348,7 +378,8 @@ export default function SceneView(props: Props) {
           </div>
         )}
       </div>
-      {staged && geom && <StageStrip ranges={ranges} index={index} phase={geom.phaseOf[index]} pick={pick} />}
+      {fem && <FemInspector g={fem} frame={frame.fem!} options={options} update={setOptions} />}
+      {staged && <StageStrip ranges={ranges} index={index} phase={frame.phase ?? 0} pick={pick} />}
       {live && (
         <div className="player">
           <button title="回到起点" onClick={() => pick(0)}>
@@ -396,8 +427,18 @@ export default function SceneView(props: Props) {
             )}
           </div>
           <span className="time">
-            <b>{end > 999 ? fmt(frame.t, 0) : end < 0.1 || gauge ? fmt(frame.t, 5) : frame.t.toFixed(2)}</b> /{' '}
-            {end > 999 ? fmt(end, 0) : end < 0.1 ? fmt(end, 5) : end.toFixed(2)} s
+            {end <= 0.001 ? (
+              <>
+                <b>{fmt(frame.t * 1e6, 3)}</b> / {fmt(end * 1e6, 2)} μs
+              </>
+            ) : (
+              <>
+                <b>
+                  {end > 999 ? fmt(frame.t, 0) : end < 0.1 || gauge ? fmt(frame.t, 5) : frame.t.toFixed(2)}
+                </b>{' '}
+                / {end > 999 ? fmt(end, 0) : end < 0.1 ? fmt(end, 5) : end.toFixed(2)} s
+              </>
+            )}
           </span>
           <label className="rates">
             <select aria-label="播放速度" value={speed} onChange={(e) => setSpeed(+e.target.value)}>
@@ -426,7 +467,20 @@ export default function SceneView(props: Props) {
                 {seriesName(m, result, geom?.phaseOf[index])}
               </span>
               <div className="num">
-                {fmt(live ? frame.values[m.key] : m.value, 3)} <small>{m.unit}</small>
+                {fem ? (
+                  <>
+                    {Number(
+                      (
+                        frame.values[m.key] * (m.key === 'misesMax' ? 1e-6 : m.key === 'uMax' ? 1e3 : 100)
+                      ).toPrecision(5),
+                    )}{' '}
+                    <small>{{ misesMax: 'MPa', uMax: 'mm', plasticMax: '%' }[m.key]}</small>
+                  </>
+                ) : (
+                  <>
+                    {fmt(live ? frame.values[m.key] : m.value, 3)} <small>{m.unit}</small>
+                  </>
+                )}
               </div>
             </div>
             {live && <Graph mini result={result} metric={m} index={index} />}

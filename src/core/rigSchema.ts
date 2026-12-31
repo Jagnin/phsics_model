@@ -85,15 +85,22 @@ export function validateRig(s: Scene) {
     else guard(l.length === undefined, '球铰和铰链不应指定杆长。')
   }
   for (const r of ropes) {
-    strict(r, 'id length points')
+    strict(r, 'id length points k')
     id(r.id)
     quantity(r.length, '绳长', 1e-5)
+    if (r.k !== undefined) quantity(r.k, '弹性绳整体劲度系数（N/m）', 1e-6, 1e7)
     guard(
       Array.isArray(r.points) && r.points.length >= 2 && r.points.length <= 24,
       '一根绳需要 2 至 24 个有序绳路点。',
     )
-    for (const p of r.points) {
-      strict(p, 'body local anchor')
+    for (const [i, p] of r.points.entries()) {
+      strict(p, 'body local anchor radius axis sense')
+      if (p.radius !== undefined || p.sense !== undefined || p.axis !== undefined) {
+        guard(i > 0 && i < r.points.length - 1, '滑轮只能位于绳路中间，两端须为固定点或物体连接点。')
+        quantity(p.radius, '绳槽半径（m）', 1e-5)
+        triple(p.axis, '滑轮轴向', true)
+        guard(p.sense === 1 || p.sense === -1, '请用 sense = 1 或 −1 指明绳子沿滑轮轴向的右手正绕或反绕。')
+      }
       if (p.body === undefined) {
         triple(p.anchor, '绳路固定点')
         guard(p.local === undefined, '固定点不能填局部偏移。')
