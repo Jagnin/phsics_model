@@ -22,6 +22,7 @@ type Dimension =
   | 'specificHeat'
   | 'stiffness'
   | 'finalSpeed'
+  | 'impulse'
 
 const units: [Dimension, number, string][] = [
   ['mass', 1, 'kg 千克 公斤'],
@@ -42,6 +43,7 @@ const units: [Dimension, number, string][] = [
   ['angle', 1, '° 度 deg'],
   ['force', 1, 'N 牛顿 牛'],
   ['force', 1000, 'kN 千牛'],
+  ['impulse', 1, 'N·s N⋅s N*s Ns kg·m/s kg*m/s 牛秒 牛·秒 牛顿秒'],
   ['resistance', 1, 'Ω 欧姆 欧 ohm'],
   ['resistance', 1000, 'kΩ 千欧 千欧姆'],
   ['voltage', 1, 'V 伏特 伏'],
@@ -109,8 +111,16 @@ const labels: [RegExp, Dimension, string][] = [
   [/比热容$/, 'specificHeat', '比热容应使用 J/(kg·℃)'],
   [/(温度|初温)$/, 'temperature', '温度应使用 ℃'],
   [/劲度系数$/, 'stiffness', '劲度系数应使用 N/m'],
+  [/冲量$/, 'impulse', '冲量应使用 N·s'],
 ]
-type Reading = { dim: Dimension; value: number; before: string; after: string; start: number }
+export type Reading = {
+  dim: Dimension
+  value: number
+  before: string
+  after: string
+  start: number
+  end: number
+}
 
 export class Readings {
   private remaining: Reading[]
@@ -119,6 +129,12 @@ export class Readings {
   }
   has(dim: Dimension) {
     return this.remaining.some((r) => r.dim === dim)
+  }
+  list() {
+    return this.remaining.slice()
+  }
+  drain() {
+    return this.remaining.splice(0)
   }
   all(dim: Dimension) {
     const out = this.remaining.filter((q) => q.dim === dim)
@@ -165,6 +181,11 @@ export function extract(question: string) {
     .replace(/m[·⋅]s-([12])/g, (_, p: string) => (p === '2' ? 'm/s2' : 'm/s'))
     .replace(/(?<![a-zA-Z\d])([nRrvVUμm])_?\d+(?=[=为是分别、和与,])/g, '$1')
     .replace(/(?:大小|分别)?(?:等于|[为是取约=:]){1,4}(?=[+\-.\d])/g, '=')
+    // The same separator works for “A质量…,B质量…” and “甲车…；乙车…”.
+    .replace(
+      /[,。](?=(?:物体|小车|物块|滑块|砝码|小球)?[A-H甲乙丙丁戊己庚辛](?:车|球|块)?的?(?:质量|初位置|初始位置|初坐标|位于x))/g,
+      ';',
+    )
   const numbers = /[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?/gi
   const values: Reading[] = []
   let match
@@ -172,9 +193,14 @@ export function extract(question: string) {
     const before = input.slice(Math.max(0, match.index - 24), match.index).replace(/=$/, '')
     const label = labels.find(([pattern]) => pattern.test(before))
     const suffix = input.slice(numbers.lastIndex)
+    if (/第$/.test(before) && /^次(?:碰撞|相撞|正碰|冲量|撤力|反弹|剪绳)/.test(suffix)) continue
     const unit = lookup.find(({ name }) => suffix.startsWith(name))
     let dim = unit?.dim
-    if (dim === 'speed' && /达到$|落地速[度率]$/.test(before)) {
+    if (
+      dim === 'speed' &&
+      (/落地速[度率]$/.test(before) ||
+        (/达到$/.test(before) && !/^(?:时|后|就|立即|,)/.test(suffix.slice(unit?.name.length ?? 0))))
+    ) {
       throw new Error('请用“初速度”和“末速度”明确数值的含义。')
     }
     if (!unit && !label && values.at(-1)?.dim === 'index' && /[、和及与]$/.test(before)) dim = 'index'
@@ -186,7 +212,12 @@ export function extract(question: string) {
         dim = expected
       if (dim !== expected) throw new Error('请核对量纲，' + hint + '。')
     }
-    if (!dim || /^[a-zA-Z0-9/·^²³×*]/.test(suffix.slice(unit?.name.length ?? 0))) {
+    if (!unit && !label && Number(match[0]) === 0 && /(?:位置|坐标|[xy])$/.test(before)) dim = 'length'
+    const tail = suffix.slice(unit?.name.length ?? 0)
+    if (
+      !dim ||
+      (/^[a-zA-Z0-9/·^²³×*]/.test(tail) && !/^[A-H](?=车|球|受到|施加|受|改为|改受|滑出|撤去)/.test(tail))
+    ) {
       throw new Error('无法确认数值 ' + match[0] + ' 的单位。请补全单位，摩擦因数等无量纲量需标注名称。')
     }
     if (dim === 'speed' && /末速[度率]?$/.test(before)) dim = 'finalSpeed'
@@ -199,6 +230,7 @@ export function extract(question: string) {
       before,
       after: input.slice(numbers.lastIndex, numbers.lastIndex + 16),
       start: match.index,
+      end: numbers.lastIndex,
     })
   }
   return { input, quantities: new Readings(values) }

@@ -18,11 +18,14 @@ import type { Scene } from './core/types'
 import { aiStatus, parseAI, parseOffline } from './core/parse'
 import { solve } from './core/solve'
 import { validate } from './core/validate'
+import { EventBuilder } from './EventBuilder'
 export type Status = Awaited<ReturnType<typeof aiStatus>>
 type Props = { status: Status; initial: Scene; json: boolean; load: (scene: Scene, source: string) => void }
 const compound =
   'A质量2kg，在倾角30°的斜面上，动摩擦因数0.2，连接固定在斜面底端的弹簧，劲度系数20N/m，初始伸长10cm；B质量3kg，竖直悬挂。轻绳跨过理想定滑轮连接两物体，从静止释放。取g=10，求0.5s后速度和张力。'
 const demo = '小球从 20 m 高处以 5 m/s 水平抛出，g = 10 m/s²，求落地时间和水平位移。'
+const multi =
+  '质量2kg的小车从静止在光滑水平轨道上受向右6N拉力，2s后撤去拉力，3s时受到向左4N·s的冲量，求5s末速度和总位移。'
 const modes = [
   ['文字输入', TextCursorInput],
   ['上传图片', ImageUp],
@@ -261,6 +264,7 @@ export function ProblemInput({ initial, json, status, load }: Props) {
               ))}
             </details>
           )}
+          <EventBuilder json={model} update={setModel} />
           <textarea
             className="code"
             aria-label="结构化模型 JSON"
@@ -286,6 +290,11 @@ export function ProblemInput({ initial, json, status, load }: Props) {
               为劲度系数，extension 为初始形变量，x、y 为锚点或定滑轮坐标。电路节点 P、N
               分别为电源正、负极。可从模型库选择实例后修改。
             </p>
+            <p>
+              多阶段力学使用 events 描述触发与动作，after 引用前置规则。contacts 中 a 在 b 的后方，restitution
+              为恢复系数，stick 表示永久粘连。allowSlack 开启松绳计算。传送带速度用 beltSpeed，世界坐标分力用
+              fx、fy。
+            </p>
           </details>
         </div>
       ) : (
@@ -299,6 +308,9 @@ export function ProblemInput({ initial, json, status, load }: Props) {
                 </button>
                 <button className="link" onClick={() => changeText(compound)}>
                   组合例题
+                </button>
+                <button className="link" onClick={() => changeText(multi)}>
+                  多阶段例题
                 </button>
               </div>
             )}
@@ -340,7 +352,7 @@ export function ProblemInput({ initial, json, status, load }: Props) {
             )
           ) : (
             <p className="explain">
-              本地规则可读部分直线运动、斜面、抛体、圆周运动、电路等题目。请写明初始条件、单位、受力方向与问题，复杂连接请使用结构化模型。
+              本地规则支持部分多阶段运动、剪绳、连续碰撞、斜面、抛体和电路题。请写明初始条件、单位和方向，复杂连接请用结构化模型。
             </p>
           )}
         </>

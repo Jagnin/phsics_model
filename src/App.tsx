@@ -13,12 +13,13 @@ import {
   Settings2,
   X,
 } from 'lucide-react'
-import { intro, solve } from './core/solve'
+import { intro, solve, nearest } from './core/solve'
 import { schemas } from './core/validate'
 import { aiStatus } from './core/parse'
 import type { Scene } from './core/types'
 import Analysis from './Analysis'
 import { Parameters } from './Parameters'
+import FitPanel from './FitPanel'
 import SceneView from './SceneView'
 import { ProblemInput, type Status } from './Input'
 import { Knowledge, Library } from './Library'
@@ -100,9 +101,10 @@ export default function App() {
   }, [scene])
   const result = state.result
   const last = Math.max(0, (result?.frames.length ?? 1) - 1)
-  const index = Math.min(last, Math.round(progress * last))
+  const end = result?.frames[last]?.t ?? 0
+  const index = result && end ? nearest(result.frames, progress * end) : 0
   function seek(i: number) {
-    setProgress(last ? i / last : 0)
+    setProgress(result && end ? result.frames[i].t / end : 0)
   }
   function select(i: number) {
     setPlaying(false)
@@ -227,6 +229,13 @@ export default function App() {
               </div>
             )}
             <Parameters scene={scene} base={base} update={update} edit={edit} />
+            {result &&
+              (scene.domain === 'collision' ||
+                (scene.domain === 'dynamics' &&
+                  scene.finalSpeed === undefined &&
+                  scene.displacement === undefined)) && (
+                <FitPanel scene={scene} metrics={result.metrics} update={update} />
+              )}
           </div>
           {result ? (
             <Analysis scene={scene} result={result} index={index} seek={select} edit={edit} />

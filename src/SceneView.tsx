@@ -20,6 +20,9 @@ import { ModuleDiagram } from './core/ModuleDiagram'
 import { geometry } from './scene/geometry'
 import { home, render, type Layers } from './scene/draw'
 import { Graph } from './charts'
+import { StageStrip } from './scene/StageStrip'
+import { progressFor, scrubTime, stageRanges, seriesName } from './scene/timeline'
+import './timeline.css'
 
 const layerNames: Record<keyof Layers, string> = {
   force: '受力',
@@ -42,13 +45,16 @@ export default function SceneView(props: Props) {
     live = !!frames.length
   const frame = frames[index],
     end = frames.at(-1)?.t ?? 0
+  const ranges = useMemo(() => stageRanges(result), [result])
+  const staged = ranges.length > 1
+  const progress = live ? progressFor(frames, index) : 0
   const [speed, setSpeed] = useState(1)
   const [expanded, setExpanded] = useState(false)
   const [layers, setLayers] = useState<Layers>({
     force: true,
     velocity: true,
     acceleration: false,
-    path: !scene.bodies.every((b) => b.kind === 'rail'),
+    path: staged || !scene.bodies.every((b) => b.kind === 'rail'),
     axes: true,
   })
   const [selected, setSelected] = useState<Metric>()
@@ -129,7 +135,10 @@ export default function SceneView(props: Props) {
     setGrabbing(pointers.current.size > 0)
   }
   return (
-    <section className={'scene panel' + (expanded ? ' expanded' : '')} aria-label="物理场景">
+    <section
+      className={'scene panel' + (expanded ? ' expanded' : '') + (staged ? ' with-stages' : '')}
+      aria-label="物理场景"
+    >
       <div className={'world' + (!live ? ' flat' : '')}>
         <div className="world-title">
           {live ? <Box /> : <Waypoints />}
@@ -227,6 +236,7 @@ export default function SceneView(props: Props) {
           </div>
         )}
       </div>
+      {staged && geom && <StageStrip ranges={ranges} index={index} phase={geom.phaseOf[index]} pick={pick} />}
       {live && (
         <div className="player">
           <button title="回到起点" onClick={() => pick(0)}>
@@ -241,16 +251,38 @@ export default function SceneView(props: Props) {
           <button title="下一帧" disabled={index === frames.length - 1} onClick={() => pick(index + 1)}>
             <SkipForward fill="currentColor" size={15} />
           </button>
-          <input
-            type="range"
-            aria-label="播放进度"
-            min={0}
-            max={frames.length - 1}
-            step={1}
-            value={index}
-            style={{ backgroundSize: (100 * index) / (frames.length - 1) + '% 100%' }}
-            onChange={(e) => pick(+e.target.value)}
-          />
+          <div className="time-track">
+            <input
+              type="range"
+              aria-label="播放进度"
+              aria-valuetext={fmt(frame.t, 6) + ' 秒'}
+              min={0}
+              max={frames.length - 1}
+              step="any"
+              value={progress}
+              style={{ backgroundSize: (100 * progress) / (frames.length - 1) + '% 100%' }}
+              onChange={(e) => pick(nearest(frames, scrubTime(frames, +e.target.value)))}
+              onKeyDown={(e) => {
+                if (['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
+                  e.preventDefault()
+                  pick(index + (['ArrowRight', 'ArrowUp'].includes(e.key) ? 1 : -1))
+                }
+              }}
+            />
+            {staged && (
+              <div className="time-events">
+                {ranges.slice(1).map(({ stage, first, phase }) => (
+                  <button
+                    key={phase}
+                    style={{ left: (100 * stage.start) / end + '%' }}
+                    title={stage.label + ' · ' + fmt(stage.start, 5) + ' s'}
+                    aria-label={'跳到事件 ' + stage.label + ' ' + fmt(stage.start, 5) + ' 秒'}
+                    onClick={() => pick(first)}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
           <span className="time">
             <b>{end > 999 ? fmt(frame.t, 0) : end < 0.1 ? fmt(frame.t, 5) : frame.t.toFixed(2)}</b> /{' '}
             {end > 999 ? fmt(end, 0) : end < 0.1 ? fmt(end, 5) : end.toFixed(2)} s
@@ -279,7 +311,7 @@ export default function SceneView(props: Props) {
             <div>
               <span className="vlabel">
                 <i>{m.symbol}</i>
-                {m.label.replace(/碰后|末(?=速|加)/g, '')}
+                {seriesName(m, result, geom?.phaseOf[index])}
               </span>
               <div className="num">
                 {fmt(live ? frame.values[m.key] : m.value, 3)} <small>{m.unit}</small>

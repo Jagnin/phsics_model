@@ -1,0 +1,224 @@
+.scene .time-track {
+  position: relative;
+  display: flex;
+  flex: 1 1 40px;
+  align-items: center;
+  min-width: 0;
+  margin: 0 5px;
+}
+.scene .time-track input[type='range'] {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+.time-events {
+  position: absolute;
+  height: 0;
+  inset: 50% 7.5px auto;
+  pointer-events: none;
+}
+.player .time-events button {
+  position: absolute;
+  top: 4px;
+  transform: translateX(-50%);
+  width: 16px;
+  min-width: 16px;
+  height: 16px;
+  pointer-events: auto;
+}
+.time-events button::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  background: #df842a;
+  transform: rotate(45deg);
+  border-radius: 1px;
+  outline: 1px solid white;
+}
+.time-events button:hover::before,
+.time-events button:focus-visible::before {
+  background: var(--blue);
+  transform: rotate(45deg) scale(1.28);
+}
+.stage-strip {
+  flex: none;
+  background: #fff;
+  border-top: 1px solid var(--line);
+  padding: 11px 20px 8px;
+}
+.stage-list {
+  position: relative;
+  display: flex;
+  align-items: center;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #d0dcef transparent;
+  gap: 7px;
+  scroll-snap-type: x proximity;
+  padding: 3px 0 4px;
+}
+.stage-list button {
+  color: #566984;
+  border-radius: 8px;
+  flex: 0 0 auto;
+  padding: 6px 10px 6px 7px;
+  background: #f4f7fc;
+  min-height: 34px;
+  font-size: 13px;
+  font-weight: 600;
+  scroll-snap-align: start;
+}
+.stage-list button[aria-current='step'] {
+  color: #1f51cc;
+  background: #eaf1ff;
+  box-shadow: inset 0 0 0 1px #bed0ff;
+}
+.stage-list button:focus-visible {
+  outline-offset: -2px;
+}
+.stage-label {
+  max-width: 15em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.stage-count {
+  display: inline-grid;
+  place-items: center;
+  font:
+    600 12px 'Segoe UI',
+    sans-serif;
+  color: #5b7291;
+  border-radius: 50%;
+  background: #e4ebf6;
+  width: 20px;
+  height: 20px;
+}
+.stage-list button[aria-current='step'] .stage-count {
+  color: white;
+  background: var(--blue);
+}
+.stage-start {
+  font-weight: 500;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.9;
+}
+.stage-info {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: 10px;
+  margin-top: 4px;
+  color: var(--sub);
+}
+.stage-detail {
+  font-size: 13px;
+  text-align: left;
+  line-height: 1.65;
+  padding: 4px 0;
+  min-width: 0;
+  align-items: baseline;
+}
+.stage-detail svg {
+  align-self: flex-start;
+  margin-top: 4px;
+}
+.stage-detail svg:first-child {
+  color: #df842a;
+  margin-top: 6px;
+}
+.stage-detail[aria-expanded='true'] svg:last-child {
+  transform: rotate(180deg);
+}
+.stage-summary {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.stage-detail[aria-expanded='false'] .stage-summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stage-sided {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+.stage-sided button {
+  font-size: 12px;
+  height: 30px;
+  padding: 0 8px;
+  gap: 1px;
+  color: #486184;
+  background: white;
+  border: 1px solid #d5e0ee;
+  border-radius: 7px;
+}
+.stage-sided button[aria-pressed='true'],
+.stage-sided button:hover {
+  color: var(--blue);
+  background: var(--soft);
+  border-color: #b6cafa;
+}
+.scene.with-stages .player {
+  padding-block: 10px;
+}
+.scene.with-stages.expanded .stage-detail {
+  max-height: 16vh;
+  overflow: auto;
+}
+@media (max-width: 720px) {
+  .stage-strip {
+    padding: 8px 12px 7px;
+  }
+  .stage-list button {
+    font-size: 12px;
+    gap: 6px;
+  }
+  .stage-label {
+    max-width: 11em;
+  }
+  .stage-detail {
+    font-size: 12px;
+    gap: 5px;
+  }
+  .stage-sided button {
+    padding: 0 5px;
+  }
+}
+@media (max-width: 520px) {
+  .scene .time-track {
+    flex-basis: 100%;
+    order: -1;
+    margin: 2px 3px 1px;
+  }
+  .scene.with-stages .time-track {
+    margin: 7px 3px 9px;
+  }
+  .stage-info {
+    gap: 5px;
+  }
+  .stage-sided button {
+    height: 32px;
+    padding: 0 4px;
+  }
+}
+@media (max-height: 550px) {
+  .scene.expanded .values {
+    display: none;
+  }
+  .scene.expanded .stage-strip {
+    padding-block: 2px;
+  }
+  .scene.expanded .player {
+    padding-block: 5px;
+  }
+  .scene.expanded .stage-list {
+    padding: 1px;
+  }
+  .scene.expanded .stage-info {
+    margin-top: 1px;
+  }
+}

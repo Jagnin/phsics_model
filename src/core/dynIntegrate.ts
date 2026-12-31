@@ -1,7 +1,10 @@
 import { ballisticAcceleration, type Bond, type Cluster, type Model, type Particle } from './dynModel'
 import type { Frame, Force, State } from './types'
 
-type Phase = { q: number[]; v: number[] }
+export type Phase = { q: number[]; v: number[] }
+export function initialPhase(model: Model): Phase {
+  return { q: model.groups.map(() => 0), v: model.groups.map((g) => g.root.v0 - g.root.belt) }
+}
 type Mode = { sign: number; stuck: boolean }
 
 function drive(g: Cluster, q: number[]) {
@@ -54,7 +57,7 @@ function step(model: Model, state: Phase, modes: Mode[], dt: number): Phase {
   }
 }
 
-function advance(model: Model, state: Phase, dt: number, travel: number[], stats: Stats, end: number) {
+export function advance(model: Model, state: Phase, dt: number, travel: number[], stats: Stats, end: number) {
   const { groups } = model
   for (let event = 0; dt > 0; event++) {
     if (event > 64) throw new Error('摩擦状态切换过于频繁，无法可靠积分。请缩短时间。')
@@ -84,49 +87,72 @@ function advance(model: Model, state: Phase, dt: number, travel: number[], stats
       }
     }
     groups.forEach((group, i) => {
+      const belt = group.root.belt
       // A stop that lands exactly on a sample may round to a tiny positive
       // speed. Otherwise the last displayed frame would still show sliding.
       if (
         Math.abs(next.v[i]) < Math.abs(state.v[i]) &&
-        Math.abs(next.v[i]) <= 1e-12 * Math.max(Math.abs(group.root.v0), Math.abs(state.v[i]))
+        Math.abs(next.v[i]) <= 1e-12 * Math.max(Math.abs(group.root.v0 - belt), Math.abs(state.v[i]))
       ) {
         next.v[i] = 0
         if (group.limit && !stats.stopped.has(i)) stats.stopped.set(i, end - dt + interval)
       }
       // With no dry friction, the turning point need not be a force event.
       // Split the path there so a velocity sign change cannot cancel distance.
-      if (state.v[i] * next.v[i] < 0) {
+      if (belt) {
+        // Belt rails are independent. Relative speed cannot reverse within
+        // a friction regime, but world velocity can change sign.
+        stats.slip ??= groups.map(() => 0)
+        stats.slip[i] += Math.abs(next.q[i] - state.q[i])
+        const vi = state.v[i] + belt,
+          vf = next.v[i] + belt
+        travel[i] +=
+          vi * vf < 0
+            ? (interval * (vi * vi + vf * vf)) / (2 * Math.abs(vf - vi))
+            : 0.5 * interval * Math.abs(vi + vf)
+      } else if (state.v[i] * next.v[i] < 0) {
         const sign = Math.sign(state.v[i])
         const turn = peak(model, state, modes, interval, (p) => sign * p.v[i]).q[i]
         travel[i] += Math.abs(turn - state.q[i]) + Math.abs(next.q[i] - turn)
       } else travel[i] += Math.abs(next.q[i] - state.q[i])
     })
-    if (model.ropes.length || model.springs.length) {
+    if (!stats.trial && (model.ropes.length || model.springs.length)) {
       checkExtrema(model, state, next, modes, interval)
     }
     dt -= interval
     state = next
-    if (model.ropes.length || model.springs.length) forces(model, state, stats)
+    if (!stats.trial && (model.ropes.length || model.springs.length)) forces(model, state, stats)
   }
   return state
 }
 
 type Bounds = { lo: number; hi: number }
 const times = (x: Bounds, s: number): Bounds => (s === 1 ? x : { lo: -x.hi, hi: -x.lo })
+class SlackError extends Error {}
 function slack(): never {
-  throw new Error('绳子需要承受推力，会发生松弛。请核对绳端方向、外力或缩短观察时间。')
+  throw new SlackError('绳子需要承受推力，会发生松弛。请核对绳端方向、外力或缩短观察时间。')
 }
 /** Each static contact permits an interval of forces. Propagate admissible
  * tensions up the tree; a downward pass recovers them only if unique. */
-function statics(root: Particle, local: number[], friction: number[], tensions: number[], tol: number) {
+function statics(
+  root: Particle,
+  local: number[],
+  friction: number[],
+  tensions: number[],
+  tol: number,
+  signed = false,
+) {
   const ranges: Bounds[] = []
   const feasible = (p: Particle): Bounds => {
     let lo = local[p.i] - p.limit,
       hi = local[p.i] + p.limit
     for (const edge of p.children) {
       const allowed = times(feasible(edge.child), -edge.there)
-      if (allowed.hi < -tol) slack()
-      const bound = (ranges[edge.wire.index] = { lo: Math.max(0, allowed.lo), hi: Math.max(0, allowed.hi) })
+      const bilateral = signed || edge.wire.weld
+      if (!bilateral && allowed.hi < -tol) slack()
+      const bound = (ranges[edge.wire.index] = bilateral
+        ? allowed
+        : { lo: Math.max(0, allowed.lo), hi: Math.max(0, allowed.hi) })
       const pull = times(bound, edge.here)
       lo += pull.lo
       hi += pull.hi
@@ -151,7 +177,8 @@ function statics(root: Particle, local: number[], friction: number[], tensions: 
       if (small - large > tol) slack()
       if (large - small > tol) throw new Error('多个静摩擦力与绳张力不唯一，请补充一个力的大小或调整约束。')
       const pull = (small + large) / 2
-      const tension = (tensions[edge.wire.index] = Math.max(0, pull * edge.here))
+      const raw = pull * edge.here
+      const tension = (tensions[edge.wire.index] = signed || edge.wire.weld ? raw : Math.max(0, raw))
       total += pull
       select(edge.child, edge.there * tension)
     }
@@ -192,13 +219,14 @@ function checkExtrema(model: Model, from: Phase, to: Phase, modes: Mode[], dt: n
   model.ropes.forEach(inspect)
   model.springs.forEach(inspect)
 }
-function deformation(s: Bond, state: Phase) {
+function deformation(s: Bond, state: Phase, trial = false) {
   const da = s.da * projected(state, s.a),
     db = s.b ? s.db * projected(state, s.b) : 0
   if (
-    (s.lengthA !== undefined && da >= s.lengthA * (1 - 1e-10)) ||
-    (s.lengthB !== undefined && db >= s.lengthB * (1 - 1e-10)) ||
-    (s.gap !== undefined && da + db >= s.gap * (1 - 1e-10))
+    !trial &&
+    ((s.lengthA !== undefined && da >= s.lengthA * (1 - 1e-10)) ||
+      (s.lengthB !== undefined && db >= s.lengthB * (1 - 1e-10)) ||
+      (s.gap !== undefined && da + db >= s.gap * (1 - 1e-10)))
   ) {
     throw new Error('物体将越过连接点或与另一端相遇。请缩短观察时间，或核对初始坐标。')
   }
@@ -210,7 +238,7 @@ function forces(model: Model, state: Phase, stats: Stats) {
     acc = acceleration(groups, modes, state.q)
   const local = parts.map((p) => p.drive)
   const stretches = springs.map((s) => {
-    const e = deformation(s, state)
+    const e = deformation(s, state, stats.trial)
     local[s.a.i] += s.k * e * s.da
     if (s.b) local[s.b.i] += s.k * e * s.db
     return e
@@ -225,16 +253,23 @@ function forces(model: Model, state: Phase, stats: Stats) {
       g.kinetic + g.m * Math.abs(acc[i]),
     )
     const tol = 1e-11 * (scale + (modes[i].stuck ? g.limit : 0))
-    if (modes[i].stuck) statics(g.root, local, friction, tensions, tol)
-    else {
+    if (modes[i].stuck) {
+      try {
+        statics(g.root, local, friction, tensions, tol)
+      } catch (error) {
+        if (!stats.allowSlack || !(error instanceof SlackError)) throw error
+        statics(g.root, local, friction, tensions, tol, true)
+      }
+    } else {
       // Force required from the parent rope, by subsystem balance.
       const visit = (p: Particle): number => {
         const f = (friction[p.i] = -p.kinetic * p.c * modes[i].sign)
         let missing = p.m * p.c * acc[i] - local[p.i] - f
         for (const edge of p.children) {
           const tension = visit(edge.child) * edge.there
-          if (tension < -tol) slack()
-          tensions[edge.wire.index] = Math.max(0, tension)
+          const signed = stats.allowSlack || edge.wire.weld
+          if (!signed && tension < -tol) slack()
+          tensions[edge.wire.index] = signed ? tension : Math.max(0, tension)
           missing -= edge.here * tension
         }
         return missing
@@ -242,7 +277,7 @@ function forces(model: Model, state: Phase, stats: Stats) {
       visit(g.root)
     }
   }
-  for (const r of ropes) stats.length = Math.max(stats.length, Math.abs(deformation(r, state)))
+  for (const r of ropes) stats.length = Math.max(stats.length, Math.abs(deformation(r, state, stats.trial)))
   return { acc, friction, tensions, stretches }
 }
 
@@ -250,6 +285,9 @@ export function key(p: Particle, s: string) {
   return p.i ? s + (p.i + 1) : s
 }
 export interface Stats {
+  trial?: boolean
+  allowSlack?: boolean
+  slip?: number[]
   length: number
   energy: number
   force: number
@@ -259,7 +297,7 @@ export interface Stats {
 function sum(a: number, b: number) {
   return Math.abs(a + b) < Number.EPSILON * 16 * (Math.abs(a) + Math.abs(b)) ? 0 : a + b
 }
-function sample(model: Model, state: Phase, travel: number[], t: number, stats: Stats): Frame {
+export function sample(model: Model, state: Phase, travel: number[], t: number, stats: Stats): Frame {
   const { parts, springs, ropes, g } = model
   const { acc, friction, tensions, stretches } = forces(model, state, stats)
   const values: Record<string, number> = { t }
@@ -272,8 +310,9 @@ function sample(model: Model, state: Phase, travel: number[], t: number, stats: 
   }
   for (const wire of ropes) {
     const T = (values['T' + (wire.index + 1)] = tensions[wire.index])
-    along(wire.a, 'T', wire.da * T)
-    along(wire.b!, 'T', wire.db * T)
+    const label = wire.weld ? '结合力' : 'T'
+    along(wire.a, label, wire.da * T)
+    along(wire.b!, label, wire.db * T)
   }
   for (const s of springs) {
     const e = (values['e' + (s.index + 1)] = stretches[s.index])
@@ -289,11 +328,11 @@ function sample(model: Model, state: Phase, travel: number[], t: number, stats: 
     const store = (name: string, val: number) => {
       values[key(p, name)] = val
     }
-    const { id, m, u, w, v0, normal, load } = p
+    const { id, m, u, w, v0, normal, Fx, Fy, belt } = p
     const list = arrows[p.i]
     if (p.hasMass) {
       list.push({ label: 'G', fx: 0, fy: -m * g })
-      along(p, 'F', load)
+      if (Fx !== 0 || Fy !== 0) list.push({ label: 'F', fx: Fx, fy: Fy })
     }
     let ax: number, ay: number, vx: number, vy: number, dx: number, dy: number
     let displacement: number, v: number
@@ -310,8 +349,8 @@ function sample(model: Model, state: Phase, travel: number[], t: number, stats: 
       store('a', Math.hypot(ax, ay))
     } else {
       const a = p.c * acc[p.group]
-      displacement = projected(state, p)
-      v = p.c * state.v[p.group]
+      displacement = sum(projected(state, p), belt * t)
+      v = sum(p.c * state.v[p.group], belt)
       dx = u * displacement
       dy = w * displacement
       vx = u * v
@@ -323,6 +362,12 @@ function sample(model: Model, state: Phase, travel: number[], t: number, stats: 
       store('distance', travel[p.group])
       store('avgVelocity', t ? displacement / t : v0)
       store('avgSpeed', t ? travel[p.group] / t : Math.abs(v0))
+      if (p.hasMass) {
+        const slip = belt ? (stats.slip?.[p.group] ?? 0) : travel[p.group]
+        store('relativeSpeed', p.c * state.v[p.group])
+        store('slipDistance', slip)
+        store('Q', p.kinetic * slip)
+      }
       if (p.hasMass) {
         if (normal > 0) list.push({ label: 'N', fx: -normal * w, fy: normal * u })
         along(p, 'f', friction[p.i])
@@ -336,8 +381,14 @@ function sample(model: Model, state: Phase, travel: number[], t: number, stats: 
     const kinetic = (m * v * v) / 2,
       start = (m * v0 * v0) / 2,
       potential = m * g * dy
-    const wf = p.free ? 0 : -p.kinetic * travel[p.group]
-    const applied = load * displacement
+    // Wf = ∫f(v−b)dt + b∫f dt. The first term is dissipation
+    // and the impulse in the second also includes static friction.
+    const wf = p.free
+      ? 0
+      : belt
+        ? -p.kinetic * (stats.slip?.[p.group] ?? 0) + belt * (m * (v - v0) - p.drive * t)
+        : -p.kinetic * travel[p.group]
+    const applied = Fx * dx + Fy * dy
     delta += kinetic - start + potential
     work += wf + applied
     scale += kinetic + start + Math.abs(potential) + Math.abs(wf) + Math.abs(applied)
@@ -356,8 +407,8 @@ function sample(model: Model, state: Phase, travel: number[], t: number, stats: 
         dp: m * (v - v0),
         dpx: m * (vx - v0 * u),
         dpy: m * (vy - v0 * w),
-        P: load * (u * vx + w * vy),
-        power: t ? applied / t : load * v0,
+        P: Fx * vx + Fy * vy,
+        power: t ? applied / t : p.load * v0,
         G: m * g,
       }))
         store(k, val)
@@ -377,7 +428,7 @@ function sample(model: Model, state: Phase, travel: number[], t: number, stats: 
 
 export function integrate(model: Model) {
   const stats: Stats = { force: 0, length: 0, energy: 0, stopped: new Map(), released: new Map() }
-  let state: Phase = { q: model.groups.map(() => 0), v: model.groups.map((g) => g.root.v0) }
+  let state = initialPhase(model)
   const travel = model.groups.map(() => 0)
   // At least 32 samples per shortest possible period, then substep for accuracy.
   const count = Math.max(

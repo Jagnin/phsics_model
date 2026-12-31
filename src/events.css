@@ -1,0 +1,139 @@
+.event-editor {
+  background: #f4f8fc;
+  border: 1px solid #d5e3ef;
+  border-radius: 10px;
+  margin: 12px 0;
+  padding: 11px 14px;
+  color: #32465e;
+  font-size: 13px;
+}
+.event-editor summary,
+.rule-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.event-editor summary {
+  color: #1b5a99;
+  font-weight: 600;
+}
+.event-editor summary span {
+  margin-left: auto;
+  font-size: 12px;
+}
+.event-editor summary:after {
+  content: '＋';
+}
+.event-editor[open] summary:after {
+  content: '−';
+}
+.event-editor .rule-line {
+  cursor: default;
+  border-bottom: 1px solid #dbe5ee;
+  padding: 8px 0;
+  overflow-wrap: anywhere;
+}
+.event-editor .rule-line button {
+  margin-left: auto;
+  padding: 4px;
+}
+.event-fields {
+  display: flex;
+  align-items: end;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.event-fields label {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 76px;
+  min-width: 0;
+  font-size: 12px;
+}
+.event-fields label:has(select[aria-label]) {
+  flex-basis: 142px;
+}
+.event-fields input,
+.event-fields select {
+  width: 100%;
+  min-width: 0;
+  border-radius: 6px;
+  padding: 0 6px;
+  border: 1px solid #ccd9e6;
+  height: 35px;
+  color: #183754;
+  font-size: 13px;
+  background: #fff;
+}
+.event-fields .outline {
+  font-size: 13px;
+  height: 35px;
+}
+.event-editor p {
+  font-size: 12px;
+  line-height: 1.65;
+  margin: 10px 0 0;
+}
+.phase-data {
+  background: #f3f8fc;
+  border: 1px solid #dae7f2;
+  border-radius: 10px;
+  margin: 0 0 16px;
+  padding: 11px 14px;
+  font-size: 12px;
+  overflow: auto;
+}
+.phase-data strong {
+  display: block;
+  color: #175d9d;
+  overflow-wrap: anywhere;
+  margin-bottom: 6px;
+}
+.phase-data table {
+  width: 100%;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  border-collapse: collapse;
+}
+.phase-data th,
+.phase-data td {
+  white-space: nowrap;
+  padding: 4px 0 4px 7px;
+  font-weight: 500;
+}
+.phase-data th {
+  color: #56708a;
+}
+.phase-data td:first-child,
+.phase-data th:first-child {
+  text-align: left;
+  padding-left: 0;
+}
+.phase-data td {
+  border-top: 1px solid #e4ebf1;
+  color: #20354c;
+}
+.phase-data small {
+  display: block;
+  font-size: 11px;
+  margin-top: 5px;
+  color: #456781;
+}
+@media (max-width: 540px) {
+  .input-label,
+  .input-label .btns {
+    flex-wrap: wrap;
+    gap: 9px;
+  }
+  .input-label .btns .link {
+    font-size: 12px;
+  }
+  .event-fields label {
+    flex: 1 1 42%;
+  }
+  .event-fields label:has(select[aria-label]) {
+    flex: 1 1 100%;
+  }
+}

@@ -1,4 +1,7 @@
 import { solveInverse } from './inverse'
+import { staged } from './stageSchema'
+import { stageExamples } from './stageExamples'
+import { solveStages } from './stages'
 import { fieldExamples, solveField } from './field'
 import { prioritized } from './targets'
 import { validate } from './validate'
@@ -24,7 +27,14 @@ const reverse: Scene = {
   finalSpeed: 10,
   bodies: [{ id: 'A', kind: 'rail', angle: 0 }],
 }
-export const examples: Scene[] = [intro, ...dynamicsExamples, ...moduleExamples, ...fieldExamples, reverse]
+export const examples: Scene[] = [
+  intro,
+  ...stageExamples,
+  ...dynamicsExamples,
+  ...moduleExamples,
+  ...fieldExamples,
+  reverse,
+]
 
 export function nearest(frames: Frame[], t: number) {
   let l = 0,
@@ -63,6 +73,23 @@ export function audit(scene: Scene, s: Solution) {
     }
   }
   let prior = -1
+  if (s.stages) {
+    for (const [i, stage] of s.stages.entries()) {
+      const first = frames.find((f) => f.phase === i)
+      ensure(!!first && first.t === stage.start && stage.end >= stage.start, '运动阶段与显示时钟不一致。')
+      if (!i) continue
+      const previous = stage.before
+      ensure(
+        stage.start === s.stages[i - 1].end && previous?.t === stage.start && previous.phase === i - 1,
+        '运动阶段存在时间空隙。',
+      )
+      previous!.bodies.forEach((b, j) => {
+        const p = first!.bodies[j]
+        const drift = Math.hypot(b.x - p.x, b.y - p.y)
+        ensure(drift <= 1e-7 * Math.max(1, Math.hypot(b.x, b.y)), '事件发生时物体位置不连续。')
+      })
+    }
+  }
   for (const f of frames) {
     ensure(Number.isFinite(f.t) && f.t > prior, '采样时间必须严格递增。')
     prior = f.t
@@ -93,9 +120,11 @@ export function solve(input: unknown): Solution {
   const inverse = scene.displacement !== undefined || scene.finalSpeed !== undefined
   const result =
     scene.domain === 'dynamics'
-      ? inverse
-        ? solveInverse(scene)
-        : solveDynamics(scene)
+      ? staged(scene)
+        ? solveStages(scene)
+        : inverse
+          ? solveInverse(scene)
+          : solveDynamics(scene)
       : scene.domain === 'field'
         ? solveField(scene)
         : solveModule(scene)

@@ -14,18 +14,19 @@ import {
 } from 'lucide-react'
 import type { Scene } from './core/types'
 import { examples } from './core/solve'
+import { staged } from './core/stageSchema'
 import { schemas } from './core/validate'
 
 export type Loader = (scene: Scene, source: string) => void
-const subjects = ['全部', '力学', '电学', '光学', '热学']
+const subjects = ['全部', '多阶段', '力学', '电学', '光学', '热学']
 const modules = [
   {
     name: '力学',
     icon: Orbit,
     domains: ['dynamics', 'collision', 'circular', 'lever', 'pulley', 'fluid'],
     available:
-      '直线运动与抛体、受力与牛顿定律、动静摩擦、理想轻绳与弹簧、功和功率、能量与动量、一维正碰、匀速圆周运动与引力圆轨道、杠杆平衡、滑轮组、压强、均匀柱体浮沉',
-    todo: '一般刚体转动、多段轨道、斜碰、绳松弛与重新绷紧、非匀速圆周与椭圆轨道',
+      '多物体分段运动、剪绳与重新绷紧、弹簧和定滑轮、传送带、连续正碰与粘连、变力与冲量、转轨和抛体、功与能量、动量、匀速圆周与引力圆轨道、杠杆平衡、滑轮组、压强与柱体浮沉',
+    todo: '刚体转动、同时多点冲击、斜碰、任意曲轨、非匀速圆周与椭圆轨道',
   },
   {
     name: '电学与磁学',
@@ -120,7 +121,9 @@ export function Library({
   const [group, setGroup] = useState('全部')
   const filtered = items.filter(
     (s) =>
-      (group === '全部' || schemas[s.domain].subject === group) &&
+      (group === '全部' ||
+        schemas[s.domain].subject === group ||
+        (group === '多阶段' && s.domain === 'dynamics' && staged(s))) &&
       (s.title + s.question + schemas[s.domain].title).includes(q.trim()),
   )
   return (

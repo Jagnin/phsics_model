@@ -1,5 +1,5 @@
 import type { Vector3 } from 'three'
-import { V, axis, normal, plus } from './geometry'
+import { V, axis, normal, plus, hangingRope, ropeSlack } from './geometry'
 import type { Geometry, Rail } from './geometry'
 import { fmt } from '../core/solve'
 
@@ -42,8 +42,10 @@ export function render(canvas: HTMLCanvasElement, g: Geometry, index: number, ca
   c.clearRect(0, 0, w, h)
   c.lineJoin = 'round'
   c.lineCap = 'round'
-  const { frames, span, center, floor, angles, paths, rails, sizes } = g
+  const { frames, span, center, floor, displayPaths: paths, rails, sizes } = g
   const frame = frames[index]
+  const phase = g.phases[g.phaseOf[index]]
+  const { angles, joins } = phase
   const { yaw, pitch, zoom } = cam,
     sy = Math.sin(yaw),
     cy = Math.cos(yaw),
@@ -54,7 +56,8 @@ export function render(canvas: HTMLCanvasElement, g: Geometry, index: number, ca
     view = V(sy * cp, sp, cy * cp)
   const narrow = w < 520
   const single = frame.bodies.length === 1
-  const angled = single && !!rails.length && !!angles[0]
+  // Framing must not jump when a slider turns a corner or leaves a track.
+  const angled = single && !!rails.length && !!g.angles[0] && g.phases.length === 1
   const right0 = right.dot(center),
     up0 = up.dot(center)
   let u = 0,
@@ -168,7 +171,7 @@ export function render(canvas: HTMLCanvasElement, g: Geometry, index: number, ca
     c.fillStyle = fade
     c.fillRect(0, 0, w, h)
   }
-  function rail({ left: L, right: R, width, a }: Rail) {
+  function rail({ left: L, right: R, width, a, owner }: Rail) {
     const front = cy >= 0 ? 1 : -1
     const face = (p: Vector3, s = 1) => V(p.x, p.y, s * front * width * 0.5)
     const D = Math.min(L.y, R.y) - 0.022 * span
@@ -177,6 +180,28 @@ export function render(canvas: HTMLCanvasElement, g: Geometry, index: number, ca
     const top = [face(L), face(R), face(R, -1), face(L, -1)].map(project)
     const base = [face(la), face(ra), face(ra, -1), face(la, -1)].map(project)
     const frontFace = [face(L), face(R), face(ra), face(la)].map(project)
+    if (
+      g.scene.ground &&
+      Math.abs(a) < 1e-6 &&
+      D > span * 0.08 &&
+      g.phases.some((phase) => phase.scene.bodies[owner].kind === 'free')
+    ) {
+      // A raised tabletop needs visible support, with a clear gap for the falling body.
+      const r = Math.min(span * 0.013, width * 0.11)
+      for (const d of [-0.72, 0.72])
+        for (const fraction of [0.1, 0.9]) {
+          const mount = face(la.clone().lerp(ra, fraction), d)
+          const foot = V(mount.x, floor, mount.z)
+          const outline = [
+            plus(mount, V(1), -r),
+            plus(mount, V(1), r),
+            plus(foot, V(1), r),
+            plus(foot, V(1), -r),
+          ].map(project)
+          poly(outline, d < 0 ? '#94aac6' : '#bccfe6', '#7f9abc')
+          line([outline[2], outline[3]], '#526e99', 2.5)
+        }
+    }
     c.save()
     c.shadowColor = '#34508455'
     c.shadowBlur = unit * 0.061
@@ -196,10 +221,35 @@ export function render(canvas: HTMLCanvasElement, g: Geometry, index: number, ca
       line(strip(-0.91), '#fff', 1)
       line(strip(0.92), '#a3bada', 1.2)
       line(strip(0.99), '#fff', 1.5)
-      const count = 50
+      const count = g.phases.length > 1 ? Math.max(8, Math.round((50 * L.distanceTo(R)) / span)) : 50
       for (let i = 0; i <= count; i++) {
         const p = L.clone().lerp(R, i / count)
         line([project(face(p, 0.97)), project(face(p, i % 5 ? 0.91 : 0.83))], '#738dad', i % 5 ? 0.8 : 1.35)
+      }
+      const prior = g.phases.findLast(
+        (other) =>
+          other.first <= index &&
+          other.scene.bodies[owner].kind === 'rail' &&
+          Math.abs(other.angles[owner] - a) < 1e-9,
+      )
+      const beltStage =
+        prior ??
+        g.phases.find(
+          (other) => other.scene.bodies[owner].kind === 'rail' && Math.abs(other.angles[owner] - a) < 1e-9,
+        ) ??
+        phase
+      const belt = beltStage.belts[owner]
+      if (belt.present && Math.abs(a - beltStage.angles[owner]) < 1e-9) {
+        const length = L.distanceTo(R)
+        const shift = belt.offset + belt.speed * (frame.t - beltStage.start)
+        const gap = span * 0.091
+        const pos = (s: number, d: number) => project(face(L.clone().lerp(R, s / length), d))
+        poly([pos(0, -0.82), pos(length, -0.82), pos(length, 0.82), pos(0, 0.82)], '#516d91', '#3a5980')
+        const tip = Math.sign(belt.speed) * gap * 0.19
+        for (let i = ((shift % gap) + gap) % gap; i < length; i += gap) {
+          if (i + tip < 0 || i + tip > length) continue
+          line([pos(i, -0.64), pos(i + tip, 0), pos(i, 0.64)], '#d7f6ff', 1.9)
+        }
       }
     }
     const edge = [L, R].map((p) => project(face(p)))
@@ -209,12 +259,20 @@ export function render(canvas: HTMLCanvasElement, g: Geometry, index: number, ca
       '#f6faff',
       1.3,
     )
-    if (Math.abs(a) > 0.09 && Math.abs(cy) > 0.26) {
+    if (Math.abs(a) > 0.09 && Math.abs(cy) > 0.26 && L.distanceTo(R) > 0.15 * span) {
       const low = face(a < 0 ? R : L)
       const arc = (r: number) => {
         const p: Point[] = []
         for (let i = 0; i <= 28; i++)
-          p.push(project(plus(low, axis(a < 0 ? Math.PI + (a * i) / 28 : (a * i) / 28), r * span)))
+          p.push(
+            project(
+              plus(
+                low,
+                axis(a < 0 ? Math.PI + (a * i) / 28 : (a * i) / 28),
+                r * Math.min(span, L.distanceTo(R) * 2),
+              ),
+            ),
+          )
         return p
       }
       const pts = arc(single ? 0.16 : 0.093)
@@ -286,7 +344,7 @@ export function render(canvas: HTMLCanvasElement, g: Geometry, index: number, ca
       text(q, label, '#fff', '600 ' + Math.max(11, Math.min(23, s * px * 0.38)) + 'px Arial')
     }
   }
-  function connection(ps: Vector3[], isSpring: boolean) {
+  function connection(ps: Vector3[], isSpring: boolean, slack: number) {
     if (isSpring) {
       const p = ps[0],
         q = ps[1],
@@ -308,8 +366,13 @@ export function render(canvas: HTMLCanvasElement, g: Geometry, index: number, ca
       points.push(...ps.slice(1))
       line(points.map(project), '#243d67', 2.6)
       line(points.map(project), '#92a7c3', 1)
+    } else if (slack > 0) {
+      const curve = hangingRope(ps, slack).map(project)
+      line(curve, '#ffffffbb', 4.5)
+      line(curve, '#c76813', 2.5, [6, 3])
     } else line(ps.map(project), '#425d83', 2.7)
   }
+  const labels: { p: Point; name: string; color: string; font: string; half: number }[] = []
   function vector(p: Point, dx: number, dy: number, len: number, color: string, label: string, offset = 0) {
     const dx2 = dx * cy,
       dy2 = dx * sp * sy - dy * cp,
@@ -341,7 +404,34 @@ export function render(canvas: HTMLCanvasElement, g: Geometry, index: number, ca
     )
     labelPos.y = Math.max(13, Math.min(h - 12, labelPos.y))
     labelPos.x = Math.max(17, Math.min(w - 17, labelPos.x))
-    text(labelPos, label, color, 'italic 700 ' + (narrow ? 16 : 20) + 'px Georgia, serif', true)
+    const font = 'italic 700 ' + (single ? (narrow ? 16 : 20) : narrow ? 14 : 17) + 'px Georgia, serif'
+    if (single && g.phases.length === 1) text(labelPos, label, color, font, true)
+    else {
+      c.font = font
+      const half = c.measureText(label).width / 2 + 2
+      const candidates = [
+        labelPos,
+        pt(14, -17),
+        pt(14, 17),
+        pt(30, -8),
+        pt(30, 8),
+        pt(-20, 16),
+        pt(-20, -16),
+        pt(-8, -25),
+        pt(-8, 25),
+      ]
+      const at = candidates.find(
+        (q) =>
+          q.x > half &&
+          q.x < w - half &&
+          q.y > 10 &&
+          q.y < h - 10 &&
+          labels.every(
+            (t) => Math.abs(t.p.x - q.x) >= t.half + half || Math.abs(t.p.y - q.y) >= (narrow ? 16 : 19),
+          ),
+      )
+      labels.push({ p: at ?? labelPos, name: label, color, font, half })
+    }
   }
   grid()
   for (const field of g.scene.fields ?? []) {
@@ -377,7 +467,7 @@ export function render(canvas: HTMLCanvasElement, g: Geometry, index: number, ca
     .slice()
     .sort((a, b) => view.dot(a.left) - view.dot(b.left))
     .forEach(rail)
-  const points = frame.bodies.map((_, i) => g.locate(frame, i))
+  const points = paths.map((path) => path[index])
   if (g.circular) {
     ball(V(), span * 0.046, '#ffb330')
     line([V(), points[0]].map(project), '#849ab8', 1.6, [6, 4])
@@ -390,9 +480,9 @@ export function render(canvas: HTMLCanvasElement, g: Geometry, index: number, ca
       disk(project(path[0]), 3.6, '#fff', color, 1.5)
     }
   }
-  for (const l of g.joins) {
+  for (const l of joins) {
     const path = [points[l.i], ...l.via, ...(l.anchor ? [] : [points[l.j]])]
-    connection(path, l.spring)
+    connection(path, l.spring, ropeSlack(l, frame))
     for (const p of l.via) {
       const q = project(p),
         r = span * px * 0.034
@@ -425,7 +515,7 @@ export function render(canvas: HTMLCanvasElement, g: Geometry, index: number, ca
   for (const [i, b] of frame.bodies.entries()) {
     const p = project(points[i])
     const maxForce = Math.max(1e-30, ...b.forces.map((f) => Math.hypot(f.fx, f.fy)))
-    const arrow = Math.max(32, Math.min(125, unit * (single ? 0.32 : 0.18)))
+    const arrow = Math.max(32, Math.min(125, unit * (single ? (g.phases.length > 1 ? 0.23 : 0.32) : 0.18)))
     const vectors: Array<[number, number, number, string, string]> = []
     if (layers.force)
       for (const f of b.forces) {
@@ -436,7 +526,7 @@ export function render(canvas: HTMLCanvasElement, g: Geometry, index: number, ca
             f.fy / size,
             arrow * (0.59 + (0.41 * size) / maxForce),
             forceColor[f.label] || '#8647e1',
-            ({ G: 'mg', N: 'Fₙ' } as Record<string, string>)[f.label] || f.label,
+            ({ G: 'mg', N: 'Fₙ', 结合力: 'F粘' } as Record<string, string>)[f.label] || f.label,
           ])
       }
     const speed = Math.hypot(b.vx, b.vy),
@@ -450,11 +540,25 @@ export function render(canvas: HTMLCanvasElement, g: Geometry, index: number, ca
       const same = vectors.flatMap(([dx, dy], k) =>
         x * dx + y * dy > 0.98 * Math.hypot(x, y) * Math.hypot(dx, dy) ? [k] : [],
       )
-      const lane = same.indexOf(j) - (same.length - 1) / 2
+      let lane = same.indexOf(j) - (same.length - 1) / 2
+      if (!single && name === 'v' && same.length === 1) {
+        const d = V(x, y).normalize()
+        const peers = frame.bodies.flatMap((other, k) => {
+          const dir = V(other.vx, other.vy).normalize()
+          const delta = points[k].clone().sub(points[i])
+          return d.dot(dir) > 0.98 &&
+            delta.length() * px < arrow * 1.4 &&
+            Math.abs(delta.x * d.y - delta.y * d.x) * px < 12
+            ? [k]
+            : []
+        })
+        lane = peers.indexOf(i) - (peers.length - 1) / 2
+      }
       vector(p, x, y, len, color, name, -lane * (narrow ? 12 : 17))
     })
     if (vectors.length) disk(p, single ? 4.2 : 3, '#fff', '#1c3960', 1.8)
   }
+  for (const l of labels) text(l.p, l.name, l.color, l.font, true)
   if (layers.axes) {
     const o = { x: 41, y: h - 42 }
     for (const [d, name, color] of [
@@ -471,4 +575,7 @@ export function render(canvas: HTMLCanvasElement, g: Geometry, index: number, ca
   }
   canvas.dataset.frame = String(index)
   canvas.dataset.t = String(frame.t)
+  canvas.dataset.phase = String(g.phaseOf[index])
+  canvas.dataset.links = String(joins.length)
+  canvas.dataset.slack = String(joins.filter((l) => ropeSlack(l, frame) > 0).length)
 }

@@ -15,6 +15,9 @@ export interface Particle {
   w: number
   v0: number
   load: number
+  Fx: number
+  Fy: number
+  belt: number
   normal: number
   mu: number
   muS: number
@@ -33,6 +36,7 @@ export interface Branch {
   there: number
 }
 export interface Bond {
+  weld?: boolean
   a: Particle
   b?: Particle
   da: number
@@ -82,25 +86,43 @@ function particle(body: Body, i: number, g: number, links: Link[]): Particle {
   if (free && (mu || muStatic)) throw new Error('抛体不能指定接触摩擦，请确认 ' + id + ' 的运动方式。')
   const hasMass = mass !== undefined
   const external = finite(force === undefined ? 0 : force, id + ' 的沿轴外力')
+  const fx = finite(body.fx === undefined ? 0 : body.fx, id + ' 的水平外力')
+  const fy = finite(body.fy === undefined ? 0 : body.fy, id + ' 的竖直外力')
+  const belt = finite(body.beltSpeed === undefined ? 0 : body.beltSpeed, id + ' 的传送带速度')
   const connected = links.some((l) => l.a === id || l.b === id)
   const prescribed = body.acceleration !== undefined
   if (
     prescribed &&
-    (free || connected || force !== undefined || mu !== undefined || muStatic !== undefined)
+    (free ||
+      connected ||
+      force !== undefined ||
+      mu !== undefined ||
+      muStatic !== undefined ||
+      fx !== 0 ||
+      fy !== 0 ||
+      belt !== 0)
   ) {
     throw new Error('已给加速度的运动学模型仅适用于独立直轨，不能再指定沿轨道的力和摩擦因数。')
   }
-  const requiresMass = external !== 0 || connected
+  if (belt && (free || connected)) throw new Error('运动传送带仅支持无连接的独立轨道物体。')
+  const requiresMass = external !== 0 || connected || fx !== 0 || fy !== 0 || belt !== 0
   const m = hasMass || requiresMass ? finite(mass, id + ' 的质量（kg）', 1e-9) : 1
   const deg = finite(angle, id + ' 的角度（°）', free ? -360 : -90, free ? 360 : 90)
   const { u, w } = axis(deg)
   const imposed = prescribed ? m * finite(body.acceleration, id + ' 的加速度') : undefined
-  const load = imposed !== undefined ? imposed + m * g * w : external
+  const axial = imposed !== undefined ? imposed + m * g * w : external
+  const Fx = fx + axial * u,
+    Fy = fy + axial * w
+  const load = axial + fx * u + fy * w
   const f = finite(mu === undefined ? 0 : mu, id + ' 的动摩擦因数', 0)
   const fs = finite(muStatic === undefined ? f : muStatic, id + ' 的静摩擦因数', 0)
   if (fs < f) throw new Error('最大静摩擦因数不能小于动摩擦因数，请核对 ' + id + '。')
-  if (!free && !u && fs) throw new Error('竖直悬挂物体没有侧向压力，请去掉摩擦因数。')
-  const normal = free ? 0 : m * g * u
+  if (!free && !u && (fs || belt || fx))
+    throw new Error('竖直悬挂物体没有侧向支持，请去掉横向外力、传送带与摩擦。')
+  const pressure = (m * g - fy) * u + fx * w
+  const tol = 32 * Number.EPSILON * ((m * g + Math.abs(fy)) * u + Math.abs(fx * w))
+  if (!free && pressure < -tol) throw new Error(id + ' 的支持力将为负，物体已脱离轨道。请改用自由运动。')
+  const normal = free || pressure <= tol ? 0 : pressure
   return {
     id,
     i,
@@ -114,6 +136,9 @@ function particle(body: Body, i: number, g: number, links: Link[]): Particle {
     angle: deg,
     v0: finite(speed, id + ' 的初速度（m/s）', free ? 0 : -1e9),
     load,
+    Fx,
+    Fy,
+    belt,
     normal,
     mu: f,
     muS: fs,
@@ -182,6 +207,18 @@ function buildLinks(scene: Scene, parts: Particle[], notes: string[]) {
       index: rope ? ropes.length : springs.length,
     }
     if (rope && b) {
+      if (l.weld) {
+        if (
+          bond.db !== -1 ||
+          Math.abs(a.u - b.u) + Math.abs(a.w - b.w) > 1e-8 ||
+          Math.abs((a.x - b.x) * a.w - (a.y - b.y) * a.u) > 1e-7 * (1 + Math.hypot(a.x - b.x, a.y - b.y))
+        ) {
+          throw new Error('结合后的物体必须在同一直轨上且具有相同正方向。')
+        }
+        bond.weld = true
+        ropes.push(bond)
+        continue
+      }
       const point = resolvePulley(scene, l)
       if (point) {
         bond.lengthA = distance(a, point)
@@ -283,8 +320,8 @@ function clusters(parts: Particle[], ropes: Bond[], springs: Bond[]) {
 }
 
 export function ballisticAcceleration(p: Particle, g: number) {
-  const y = (p.w * p.load) / p.m
-  return { ax: (p.u * p.load) / p.m, ay: Math.abs(y - g) <= 16 * Number.EPSILON * g ? 0 : y - g }
+  const y = p.Fy / p.m
+  return { ax: p.Fx / p.m, ay: Math.abs(y - g) <= 16 * Number.EPSILON * g ? 0 : y - g }
 }
 function landing(p: Particle, g: number) {
   if (p.y < 0) throw new Error('落地模式下初始高度不能小于零。')
@@ -297,11 +334,14 @@ function landing(p: Particle, g: number) {
   // Use the stable root when the initial motion is downwards.
   return vy < 0 ? (2 * p.y) / (Math.sqrt(disc) - vy) : -(vy + Math.sqrt(disc)) / ay
 }
-export function compile(scene: Scene): Model {
+export function compile(scene: Scene, incremental = false): Model {
   const g = finite(scene.gravity === undefined ? 9.8 : scene.gravity, '重力加速度（m/s²）', 0)
   if (!Array.isArray(scene.bodies) || !scene.bodies.length || scene.bodies.length > 16)
     throw new Error('请设置 1 至 16 个物体。')
-  if (scene.links !== undefined && (!Array.isArray(scene.links) || scene.links.length > 24))
+  if (
+    scene.links !== undefined &&
+    (!Array.isArray(scene.links) || scene.links.length > (incremental ? 39 : 24))
+  )
     throw new Error('连接数量不应超过 24。')
   const notes: string[] = []
   if (scene.gravity === undefined) notes.push('未指定重力加速度，取 g = 9.8 m/s²。')
@@ -324,11 +364,11 @@ export function compile(scene: Scene): Model {
     if (!Number.isFinite(duration)) throw new Error('按当前加速度，物体不会落地。请核对外力或给出观察时间。')
     notes.push('计算终点为首个抛体碰到 y = 0 的瞬间，未模拟碰撞。')
   }
-  duration = finite(duration, '运动时长（s）', 1e-6, 3600)
+  duration = finite(duration, '运动时长（s）', incremental ? 1e-12 : 1e-6, 3600)
   const maxOmega = Math.sqrt(
     Math.max(0, ...groups.map((group) => group.K.reduce((s, x) => s + Math.abs(x), 0) / group.m)),
   )
-  if (maxOmega * duration > 360)
+  if (!incremental && maxOmega * duration > 360)
     throw new Error('振动过快，当前帧率无法可靠显示。请缩短观察时间或减小劲度系数。')
   const independent = groups.every((group, i) => group.K.every((k, j) => i === j || k === 0))
   return { parts, groups, springs, ropes, g, duration, notes: [...new Set(notes)], maxOmega, independent }

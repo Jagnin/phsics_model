@@ -2,12 +2,15 @@ import type { Scene } from './types'
 import { validate } from './validate'
 import { extract } from './parseQuantities'
 import { asScene } from './parseScene'
+import { checkMotionQuestion } from './parseChecks'
 
 export function parseOffline(text: string): Scene {
   const question = text.trim()
   if (!question || question.length > 4000) throw new Error('请输入一段 4000 字以内、包含数值和单位的物理题。')
   const { input, quantities } = extract(question)
-  return validate(asScene(question, input, quantities))
+  const scene = validate(asScene(question, input, quantities))
+  checkMotionQuestion(scene, input)
+  return scene
 }
 
 type Status = { enabled: boolean; model: string; host: string }

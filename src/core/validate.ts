@@ -1,4 +1,5 @@
 import type { Domain, Scene } from './types'
+import { validateRules } from './stageSchema.ts'
 
 type Schema = { global: string; body: string; title: string; subject: string }
 export const schemas: Record<Domain, Schema> = {
@@ -9,8 +10,8 @@ export const schemas: Record<Domain, Schema> = {
     subject: '电学',
   },
   dynamics: {
-    global: 'gravity duration ground links displacement finalSpeed',
-    body: 'kind mass angle speed x y mu muStatic force acceleration',
+    global: 'gravity duration ground links displacement finalSpeed events contacts allowSlack',
+    body: 'kind mass angle speed x y mu muStatic force acceleration fx fy beltSpeed',
     title: '运动与受力',
     subject: '力学',
   },
@@ -29,6 +30,12 @@ export const schemas: Record<Domain, Schema> = {
   thermal: { global: '', body: 'mass specificHeat temperature', title: '热平衡', subject: '热学' },
 }
 export const quantities: Record<string, [string, string, string]> = {
+  fx: ['水平分力', 'Fₓ', 'N'],
+  fy: ['竖直分力', 'Fᵧ', 'N'],
+  beltSpeed: ['带速', 'u', 'm/s'],
+  separation: ['接触间距', 'd', 'm'],
+  slack: ['初始余绳', 'δ', 'm'],
+  impulse: ['冲量', 'I', 'N·s'],
   ex: ['水平电场', 'Eₓ', 'V/m'],
   ey: ['竖直电场', 'Eᵧ', 'V/m'],
   bz: ['垂直磁场', 'Bz', 'T'],
@@ -172,7 +179,7 @@ export function validate(input: unknown): Scene {
     for (const item of links) {
       const link = object(item, '连接')
       if (link.kind !== 'rope' && link.kind !== 'spring') throw new Error('仅支持轻绳或弹簧连接')
-      members(link, 'kind a b ratio x y' + (link.kind === 'spring' ? ' k extension' : ''), '连接')
+      members(link, 'kind id a b ratio x y' + (link.kind === 'spring' ? ' k extension' : ' slack'), '连接')
       if (
         !ids.has(String(link.a)) ||
         typeof link.a !== 'string' ||
@@ -191,5 +198,6 @@ export function validate(input: unknown): Scene {
         throw new Error('单位不匹配：' + field + ' ' + (q ? '应使用 ' + q[2] : '未经定义') + '。请先换算。')
     }
   }
+  if (d === 'dynamics') validateRules(input as Scene)
   return input as Scene
 }

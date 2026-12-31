@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { examples } from '../src/core/solve'
+import { examples, solve } from '../src/core/solve'
 
 const btn = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
 const range = (p: Page) => p.getByRole('slider', { name: '播放进度' })
@@ -111,16 +111,14 @@ test('离线图片和手写预览没有发起解析请求', async ({ page: p }) 
   })
   await btn(p, '新题求解').click()
   await btn(p, '上传图片').click()
-  await p
-    .locator('input[type=file]')
-    .setInputFiles({
-      name: 'test.png',
-      mimeType: 'image/png',
-      buffer: Buffer.from(
-        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
-        'base64',
-      ),
-    })
+  await p.locator('input[type=file]').setInputFiles({
+    name: 'test.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      'base64',
+    ),
+  })
   await expect(p.getByAltText('本机预览')).toBeVisible()
   await expect(p.locator('.notice')).toContainText('当前离线')
   await btn(p, '手写题目').click()
@@ -143,7 +141,17 @@ test('所有离线示例都能从模型库载入，图形与公式有效', async
     await expect(p.locator('.katex-error')).toHaveCount(0)
     if (['field', 'dynamics', 'collision', 'circular'].includes(ex.domain)) {
       await expect(canvas(p)).toBeVisible()
-      await expect(canvas(p)).toHaveAttribute('data-frame', await range(p).inputValue())
+      const { frames } = solve(ex)
+      const end = frames.at(-1)!.t
+      // Sampling clusters near impulses. The thumb tracks actual time, not frame count.
+      const closest = frames.reduce(
+        (best, f, i) => (Math.abs(f.t - 0.6 * end) <= Math.abs(frames[best].t - 0.6 * end) ? i : best),
+        0,
+      )
+      await expect(canvas(p)).toHaveAttribute('data-frame', String(closest))
+      expect(Number(await canvas(p).getAttribute('data-t'))).toBeCloseTo(frames[closest].t, 6)
+      const thumb = await range(p).evaluate((el: HTMLInputElement) => +el.value / +el.max)
+      expect(thumb).toBeCloseTo(frames[closest].t / end, 7)
     } else await expect(p.locator('.diagram svg')).toBeVisible()
   }
 })

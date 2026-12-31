@@ -7,7 +7,12 @@ const vocabulary: Record<string, RegExp> = {
   avgVelocity: /平均速度/,
   distance: /路程|拉绳距离/,
   a: /加速度/,
-  s: /位移/,
+  s: /(?<!水平|竖直)位移/,
+  dx: /水平位移/,
+  dy: /竖直位移/,
+  Q: /摩擦生热|摩擦热|产生的热量/,
+  event: /碰撞时刻|事件时刻/,
+  slipDistance: /相对滑动距离/,
   v: /(?<![加初角])速度|速率/,
   x: /横坐标|位置|射程|落地?点.*距离|水平位移/,
   y: /(?<!最高点|最大)高度|纵坐标|位置/,
@@ -17,7 +22,6 @@ const vocabulary: Record<string, RegExp> = {
   R: /半径/,
   omega: /角速度/,
   v1: /速度/,
-  v2: /速度/,
   time: /相遇|时间|时刻/,
   loss: /损失|损耗/,
   p: /动量/,
@@ -58,6 +62,7 @@ export function prioritized(scene: Scene, metrics: Metric[]) {
   const selected = metrics.flatMap((m) => {
     const key = m.key.split('.').at(-1)!
     const base = key.replace(/\d+$/, '')
+    if (key === 'x' && q.includes('水平位移') && metrics.some((n) => n.key === 'dx')) return []
     const rule = vocabulary[key] ?? vocabulary[base]
     const match = rule?.exec(q)
     const label = m.label.split(' ').at(-1)!

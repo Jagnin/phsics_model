@@ -24,11 +24,18 @@ for (const file of readdirSync('tests').filter((n) => n.endsWith('.test.ts'))) {
   sections.push({ title: 'tests/' + file, records })
 }
 const data = JSON.parse(run(resolve('node_modules/@playwright/test/cli.js'), 'test', '--reporter=json'))
-const ui = data.suites
-  .flatMap((s) => s.specs)
-  .map((s) => ({ name: s.title, ok: s.ok && s.tests.every((t) => t.status === 'expected') }))
-if (!ui.length) throw Error('浏览器测试未执行')
-sections.push({ title: 'e2e/studio.spec.ts', records: ui })
+function specs(suite) {
+  return [...suite.specs, ...(suite.suites ?? []).flatMap(specs)]
+}
+if (!data.suites?.length || data.errors?.length) throw Error('浏览器测试未完整执行')
+for (const suite of data.suites) {
+  const records = specs(suite).map((s) => ({
+    name: s.title,
+    ok: s.ok && s.tests.length > 0 && s.tests.every((t) => t.status === 'expected'),
+  }))
+  if (!records.length) throw Error('浏览器测试未执行 ' + suite.file)
+  sections.push({ title: 'e2e/' + suite.file, records })
+}
 const lines = [
   '# 实测记录',
   '',

@@ -1,6 +1,7 @@
 import type { Body, Scene } from './types'
 import type { Readings } from './parseQuantities'
 import { collision, lever, mixture, pulley, railPair } from './parseGroups'
+import { isStaged, parseStages } from './parseStages'
 
 function need<T>(value: T | undefined, what: string): T {
   if (value === undefined) throw new Error('请补充' + what + '。')
@@ -351,8 +352,9 @@ export function asScene(question: string, text: string, q: Readings): Scene {
     unsupported('本地文字规则无法读取示意图或选项，请写明几何、连接和全部已知量')
   }
   let scene: Scene
-  if (/传送带|磁场|电场|带电|波长|核反应/.test(text)) unsupported('本地文字规则暂不支持该类物理现象')
-  if (/定滑轮/.test(text) && /悬挂|悬吊/.test(text)) scene = railPair(question, text, q)
+  if (/磁场|电场|带电|波长|核反应/.test(text)) unsupported('本地文字规则暂不支持该类物理现象')
+  if (isStaged(text, q)) scene = parseStages(question, text, q)
+  else if (/定滑轮/.test(text) && /悬挂|悬吊/.test(text)) scene = railPair(question, text, q)
   else if (/滑轮/.test(text)) scene = pulley(question, text, q)
   else if (/碰撞|相撞/.test(text)) scene = collision(question, text, q)
   else if (/杠杆/.test(text)) scene = lever(question, text, q)

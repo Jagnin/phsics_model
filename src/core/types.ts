@@ -23,6 +23,9 @@ export interface Body {
   mu?: number
   muStatic?: number
   force?: number
+  fx?: number
+  fy?: number
+  beltSpeed?: number
   velocity?: number
   volume?: number
   area?: number
@@ -35,6 +38,10 @@ export interface Body {
   temperature?: number
 }
 export interface Link {
+  /** Internal bilateral contact added by the event solver, never accepted as input. */
+  weld?: boolean
+  id?: string
+  slack?: number
   kind: 'rope' | 'spring'
   a: string
   b?: string
@@ -45,7 +52,51 @@ export interface Link {
   y?: number
 }
 export type Field = { kind: 'electric'; ex: number; ey: number } | { kind: 'magnetic'; bz: number }
+/** A contact pair is ordered along a common positive rail direction. separation = centre gap at contact. */
+export interface Contact {
+  stick?: boolean
+  a: string
+  b: string
+  restitution: number
+  separation?: number
+}
+export type Trigger =
+  | { kind: 'time'; value: number }
+  | {
+      kind: 'x' | 'y' | 'speed' | 'distance' | 'displacement'
+      body: string
+      value: number
+      direction?: -1 | 1
+    }
+  | { kind: 'stop'; body: string }
+  | { kind: 'impact'; a: string; b: string }
+export type Action =
+  | {
+      kind: 'set'
+      body: string
+      force?: number
+      fx?: number
+      fy?: number
+      mu?: number
+      muStatic?: number
+      beltSpeed?: number
+    }
+  | { kind: 'cut'; link: string }
+  | { kind: 'impulse'; body: string; impulse: number }
+  | { kind: 'launch'; body: string }
+  | { kind: 'turn'; body: string; angle: number; mu?: number; muStatic?: number }
+  | { kind: 'bounce'; body: string; restitution: number }
+  | { kind: 'end' }
+export interface Rule {
+  id: string
+  after?: string
+  when: Trigger
+  actions: Action[]
+}
 export interface Scene {
+  events?: Rule[]
+  contacts?: Contact[]
+  allowSlack?: boolean
   fields?: Field[]
   domain: Domain
   title: string
@@ -86,6 +137,7 @@ export interface State {
   forces: Force[]
 }
 export interface Frame {
+  phase?: number
   t: number
   bodies: State[]
   values: Record<string, number>
@@ -107,7 +159,24 @@ export interface Check {
   label: string
   detail: string
 }
+export interface Stage {
+  balance?: Step
+  condition?: string
+  ruleIds?: string[]
+  equation?: string
+  impulse?: number
+  loss?: number
+  kind?: 'initial' | 'rule' | 'impact' | 'loose' | 'taut' | 'landing' | 'sync' | 'press' | 'separate' | 'rest'
+  start: number
+  end: number
+  label: string
+  scene: Scene
+  slack: string[]
+  before?: Frame
+  detail: string
+}
 export interface Solution {
+  stages?: Stage[]
   frames: Frame[] // [] for static solutions
   metrics: Metric[] // primary answers first, keys match values where sampled
   steps: Step[]

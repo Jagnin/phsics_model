@@ -13,6 +13,7 @@ import {
 import katex from 'katex'
 import { prioritized } from './core/targets'
 import { Graph } from './charts'
+import { seriesName } from './scene/timeline'
 import { fmt, nearest } from './core/solve'
 import { quantities, schemas } from './core/validate'
 import type { Scene, Solution } from './core/types'
@@ -63,6 +64,9 @@ export default function Analysis({ scene, result, edit, index, seek }: Props) {
   const initialCount = Math.min(6, Math.max(3, requested.length))
   const frame = frames[index],
     live = !!frame
+  const phase = frame?.phase
+  const stage = phase === undefined ? undefined : result.stages?.[phase]
+  const highlighted = stage ? steps.findLastIndex((s) => s.time !== undefined && s.time <= frame.t) : active
   const choices = metrics.filter((m) => frame && m.key in frame.values)
   const selected = choices.find((m) => m.key === measure) ?? choices.find((m) => m.key === 'v') ?? choices[0]
   const pick = (n: number) => {
@@ -111,15 +115,46 @@ export default function Analysis({ scene, result, edit, index, seek }: Props) {
         </button>
       </div>
       <div className="analysis-body">
+        {stage && tab !== '数据图表' && (
+          <div className="phase-data">
+            <strong>
+              阶段 {phase! + 1} · {stage.label}
+            </strong>
+            <table aria-label="当前各物体状态">
+              <thead>
+                <tr>
+                  <th>物体</th>
+                  {stage.before && <th>切换前 v</th>}
+                  <th>当前 v</th>
+                  <th>当前 a</th>
+                </tr>
+              </thead>
+              <tbody>
+                {stage.scene.bodies.map((b, i) => {
+                  const k = i ? String(i + 1) : ''
+                  return (
+                    <tr key={b.id}>
+                      <td>{b.id}</td>
+                      {stage.before && <td>{fmt(stage.before.values['v' + k])}</td>}
+                      <td>{fmt(frame.values['v' + k])}</td>
+                      <td>{fmt(frame.values['a' + k])}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+            <small>v（m/s）与 a（m/s²）沿轨带符号，飞行时取大小</small>
+          </div>
+        )}
         {tab === '分步解析' ? (
           <>
             <div className="steps">
               {steps.map((step, n) => (
-                <section key={n} className={n === active ? 'current' : ''}>
+                <section key={n} className={n === highlighted ? 'current' : ''}>
                   <button
                     className="step-title"
                     onClick={() => pick(n)}
-                    aria-current={n === active ? 'step' : undefined}
+                    aria-current={n === highlighted ? 'step' : undefined}
                   >
                     <span className="number">{n + 1}</span>
                     <strong>{step.title}</strong>
@@ -147,7 +182,8 @@ export default function Analysis({ scene, result, edit, index, seek }: Props) {
               <p className="explain">所求相关量 · {requested.map((m) => m.label).join('、')}</p>
             )}
             <Conditions item={scene} />
-            {scene.bodies.map((b) => (
+            {stage && <p className="explain">下列物体与连接按本阶段起点 {fmt(stage.start)} s 显示。</p>}
+            {(stage?.scene ?? scene).bodies.map((b) => (
               <div key={b.id} className="object">
                 <h4>
                   {b.id}{' '}
@@ -170,12 +206,22 @@ export default function Analysis({ scene, result, edit, index, seek }: Props) {
                 <Conditions item={f} />
               </div>
             ))}
-            {scene.links?.map((l, i) => (
+            {(stage?.scene ?? scene).links?.map((l, i) => (
               <div className="object" key={i}>
                 <h4>
                   {l.kind === 'rope' ? '轻绳' : '弹簧'} · {l.a} ↔ {l.b ?? '固定端'}
+                  {l.id && stage?.slack.includes(l.id) && ' · 松弛'}
                 </h4>
                 <Conditions item={l} />
+              </div>
+            ))}
+            {scene.contacts?.map((c, i) => (
+              <div className="object" key={'pair' + i}>
+                <h4>
+                  碰撞约定 · {c.a} 与 {c.b}
+                  {c.stick ? ' · 粘连' : ''}
+                </h4>
+                <Conditions item={c} />
               </div>
             ))}
             {live && (
@@ -196,7 +242,7 @@ export default function Analysis({ scene, result, edit, index, seek }: Props) {
                 >
                   {choices.map((m) => (
                     <option key={m.key} value={m.key}>
-                      {m.label}（{m.symbol}）
+                      {seriesName(m, result)}（{m.symbol}）
                     </option>
                   ))}
                 </select>
@@ -205,7 +251,7 @@ export default function Analysis({ scene, result, edit, index, seek }: Props) {
                 {choices.map((m) => (
                   <div className="metric" key={m.key}>
                     <span>
-                      {m.label.replace(/碰后|末(?=速|加)/g, '')} <i>{m.symbol}</i>
+                      {seriesName(m, result, frame.phase)} <i>{m.symbol}</i>
                     </span>
                     <b>
                       {fmt(frame.values[m.key], 5)} {m.unit}
