@@ -3,6 +3,7 @@ import type { Readings } from './parseQuantities'
 import { collision, lever, mixture, pulley, railPair } from './parseGroups'
 import { isStaged, parseStages } from './parseStages'
 import { contactAtOrigin } from './parseStageShort'
+import { motionRequests, pathLengthWords } from './parseChecks'
 import { asMechanism, isMechanism } from './parseMechanism'
 
 function need<T>(value: T | undefined, what: string): T {
@@ -127,9 +128,10 @@ function ballistic(question: string, text: string, q: Readings, mass?: number, g
   let angle = q.take('angle')
   let speed = q.take('speed')
   const drop = /自由落体|静止.{0,6}(释放|落下|下落|放开)|自由下落|自由落下|松手/.test(text)
-  const flat = /平抛|水平(?:方向)?(?:以[\d.]+(?:m\/s|米每秒)(?:的?速度)?)?(?:抛|射|飞出)|水平初速度/.test(
-    text,
-  )
+  const flat =
+    /平抛|水平(?:方向|向右)?(?:以[\d.]+(?:m\/s|米每秒)(?:的?速度)?)?(?:抛|射|飞出|滑出)|水平(?:初)?速度.{0,14}(?:飞出|抛出|射出)|水平初速度/.test(
+      text,
+    )
   const up = /竖直.{0,4}上|竖直上抛|竖直向上/.test(text)
   const down = /竖直.{0,4}下|竖直下抛|竖直向下/.test(text)
   if (/左|风速|反弹|弹起|碰地后|落地后|上升阶段|火箭|加速发射/.test(text)) {
@@ -170,10 +172,7 @@ function ballistic(question: string, text: string, q: Readings, mass?: number, g
       -1e-7
   )
     unsupported('该时刻物体已落地，请缩短观察时长')
-  const asked =
-    text.match(/(?:求|问|计算)(.*)/)?.[1] ??
-    text.split(/[,。;]/).find((part) => /多远|水平距离/.test(part)) ??
-    ''
+  const asked = motionRequests(text).join('、')
   const horizontalRange = /水平距离|正下方.{0,10}(?:多远|距离)|水平.{0,6}多远/.test(asked)
   if (/多远/.test(asked) && !horizontalRange)
     unsupported('请明确是在求水平距离，还是抛出点与落点之间的直线距离')
@@ -195,7 +194,9 @@ function ballistic(question: string, text: string, q: Readings, mass?: number, g
 
 function rail(question: string, text: string, q: Readings, mass?: number, gravity?: number): Scene {
   const sloping = /斜面|斜坡|坡道|山坡|坡角/.test(text)
-  const horizontal = /水平|平直|直线|小车|汽车|列车|火车|高铁|平地|平路|冰面|匀加速|匀减速/.test(text)
+  const horizontal = /水平|平直|直线|直道|直轨|小车|汽车|列车|火车|高铁|平地|平路|冰面|匀加速|匀减速/.test(
+    text,
+  )
   if (!sloping && !horizontal) unsupported('请注明运动方向和轨道类型，例如水平直线或倾斜轨道')
   if (!sloping && /斜拉|斜向|仰角|俯角|向上拉|向下压|恒力.*改变方向/.test(text))
     unsupported('有垂直于轨道的额外分力，需要重新计算支持力，当前仅支持沿轨道的恒力')
@@ -214,7 +215,11 @@ function rail(question: string, text: string, q: Readings, mass?: number, gravit
   if (rest) speed = 0
   const mu = q.take('mu')
   const muStatic = q.take('muStatic')
-  const smooth = /光滑|无摩擦|不计摩擦|忽略摩擦|摩擦.{0,4}(不计|忽略)/.test(text)
+  const onlyNormal =
+    /(?:只|仅)(?:受到?|考虑)重力(?:与|和|、|及)(?:斜面(?:给.{1,5})?的?)?(?:支持力|法向力|弹力)(?:的?作用)?(?=[,;。]|$)/.test(
+      text,
+    )
+  const smooth = onlyNormal || /光滑|无摩擦|不计摩擦|忽略摩擦|摩擦.{0,4}(不计|忽略)/.test(text)
   const uniform = /匀速直线|匀速运动|保持匀速/.test(text)
   let acceleration = q.take('acceleration')
   const forceInfo = q.one('force')
@@ -257,11 +262,16 @@ function rail(question: string, text: string, q: Readings, mass?: number, gravit
     unsupported('请明确摩擦因数，其他反向恒力请在结构化输入中给出带符号的数值')
   }
   const duration = q.take('time')
-  const target = text.match(/(?:求|计算|问)(.*)/)?.[1] ?? ''
+  const target = motionRequests(text).join('、')
+  const pathLength =
+    pathLengthWords.test(target) &&
+    !/速度|速率|位移|能量|动量|动能|功|力|时间|多久|何时|几秒|高度/.test(target)
+  if (pathLength && /相距|相隔|距(?!离)|离.{1,10}多远|终点|还剩|剩余|还需|落后|相对/.test(target))
+    unsupported('路程与距某点的距离含义不同，请给出参考位置与运动方向')
   const initial =
     duration === undefined &&
     /加速度|支持力|摩擦力|合力/.test(target) &&
-    !/位移|路程|时间|多久|速率|(?<!加)速度|能量|动能|功/.test(target)
+    !/位移|路程|时间|多久|速率|(?<!加)速度|能量|动能|功|多远|距离|几米|多少米/.test(target)
   // The downhill acceleration is independent of speed while kinetic friction acts.
   // The zero-speed limit is only equivalent if the same downhill motion would begin at rest.
   const limit =
@@ -273,6 +283,8 @@ function rail(question: string, text: string, q: Readings, mass?: number, gravit
     force === undefined &&
     !/停下|停止|将要|刚好|恰好|静止|减速|匀速|推力|拉力|外力/.test(text) &&
     Math.tan((slope * Math.PI) / 180) > (muStatic ?? mu ?? 0) + 1e-9
+  if (sloping && /(?:只|仅)(?:受到?|考虑)重力(?:的?作用)?(?=[,。;]|$)/.test(text))
+    unsupported('沿固定斜面滑动时还应受斜面的支持力，请核对受力条件')
   speed = limit ? 0 : need(speed, '初速度（m/s），或注明“从静止开始”')
   if (!initial) need(duration, '运动时长（s）')
   if (acceleration && duration && /减速/.test(text) && speed + acceleration * duration < 0) {
@@ -305,7 +317,9 @@ function rail(question: string, text: string, q: Readings, mass?: number, gravit
             ...(/合力/.test(target) ? ['initial.F'] : []),
           ],
         }
-      : {}),
+      : pathLength
+        ? { targets: ['distance'] }
+        : {}),
     question,
     duration: initial ? 1 : duration,
     gravity,
@@ -359,7 +373,7 @@ function motion(question: string, text: string, q: Readings): Scene {
     unsupported('请明确该环境的重力加速度')
   if (
     q.has('finalSpeed') ||
-    (q.has('length') && /位移/.test(text) && !/抛|自由落体|下落|落下|落地/.test(text))
+    (q.has('length') && /位移/.test(text) && !/抛|自由落体|下落|落下|落地|飞出|水平滑出/.test(text))
   ) {
     if (!mass && /(?:求|计算|问).*(?:动量|动能|力|功|冲量)/.test(text)) unsupported('请补充质量')
     return inverseMotion(question, text, q, mass, gravity)
@@ -383,7 +397,7 @@ function motion(question: string, text: string, q: Readings): Scene {
   ) {
     unsupported('当前不处理阻力随速度变化的情形')
   }
-  if (/抛|自由落体|自由下落|竖直|松手|下落|落下|落地/.test(text)) {
+  if (/抛|自由落体|自由下落|竖直|松手|下落|落下|落地|飞出|水平滑出|水平射出/.test(text)) {
     return ballistic(question, text, q, mass, gravity)
   }
   return rail(question, text, q, mass, gravity)
@@ -399,7 +413,7 @@ export function asScene(question: string, text: string, q: Readings): Scene {
   else if (isStaged(text, q)) scene = parseStages(question, text, q)
   else if (/定滑轮/.test(text) && /悬挂|悬吊/.test(text)) scene = railPair(question, text, q)
   else if (/滑轮/.test(text)) scene = pulley(question, text, q)
-  else if (/碰撞|相撞|正碰|撞上/.test(text))
+  else if (/碰撞|相撞|正碰|撞上|碰后|撞后|撞在一起/.test(text))
     scene = q.has('length') ? collision(question, text, q) : contactAtOrigin(question, text, q)
   else if (/杠杆/.test(text)) scene = lever(question, text, q)
   else if (/吸热|比热|温度|绝热|混合/.test(text)) scene = mixture(question, text, q)

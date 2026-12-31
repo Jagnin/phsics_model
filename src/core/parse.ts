@@ -1,4 +1,4 @@
-import { electrical } from './parseElectrical'
+import { electrical, resistanceOnly } from './parseElectrical'
 import type { Scene } from './types'
 import { validate } from './validate'
 import { extract } from './parseQuantities'
@@ -10,7 +10,7 @@ import { isSpatialText, parseSpatial } from './parseSpatial'
 
 /** Shared entry for the offline text form and the independent exam runner. */
 export function interpretOffline(text: string) {
-  const report = derive(text.trim())
+  const report = derive(text.trim()) ?? resistanceOnly(text.trim())
   if (
     !report &&
     /(?:电场|磁场|电磁感应|电流|线圈)/.test(text) &&

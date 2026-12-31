@@ -25,6 +25,28 @@ function hasAction(text: string) {
   )
 }
 
+// An object can be given its speed right at the edge. In this case the edge
+// is an initial position, not a second stage preceded by motion on a track.
+function startsInFlight(text: string, q: Readings) {
+  const launchPoint = text.search(/飞出|水平(?:向右|方向)?滑出/)
+  if (
+    launchPoint < 0 ||
+    !/水平(?:向右|方向)?(?:飞出|滑出)|水平(?:初)?速度.{0,14}飞出|水平以.{1,18}飞出/.test(text)
+  )
+    return false
+  const before = text.slice(0, launchPoint)
+  if (
+    /静止|先|再|到达|冲到|运动|滑行|滑动|行驶|行进|加速|减速|初始位置|滑至|经(?:过)?[\d.]|摩擦|粗糙|传送带|撤|弹簧|相连|连接|冲量/.test(
+      before.replace(/重力加速度/g, ''),
+    )
+  )
+    return false
+  const readings = q.list()
+  if (readings.some((r) => r.dim === 'time' && r.start < launchPoint)) return false
+  if (readings.filter((r) => r.dim === 'length').length > 1) return false
+  return readings.filter((r) => r.dim === 'speed').length === 1
+}
+
 export function isStaged(text: string, q: Readings) {
   const readings = q.list()
   const times = readings.filter((i) => i.dim === 'time')
@@ -40,7 +62,11 @@ export function isStaged(text: string, q: Readings) {
   if (hit.test(text) && (masses.length > 2 || /连环|多次|依次碰/.test(text))) return true
   if (/斜拉|斜向|仰角|俯角|向右上|向右下/.test(text) && q.has('force') && q.has('angle') && !/抛/.test(text))
     return true
-  if (launch.test(text) && /运动|桌边|滑行|距.{0,6}边|滑出|离轨|飞离|冲出|轨道|滑块|冲到/.test(text))
+  if (
+    launch.test(text) &&
+    /运动|桌边|滑行|距.{0,6}边|滑出|离轨|飞离|冲出|轨道|滑块|冲到/.test(text) &&
+    !startsInFlight(text, q)
+  )
     return true
   if (bounce.test(text) || finish.test(text) || stop.test(text) || change.test(text)) return true
   if (turn.test(text) && /水平|坡|斜面/.test(text) && (/再|之后|后|接着|然后/.test(text) || q.has('length')))

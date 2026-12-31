@@ -1,4 +1,6 @@
-import { guard } from './modBase'
+import { guard, close, val, tex } from './modBase'
+import type { ExamReport, Working } from './exam/types'
+import { circuit } from './modScience'
 import type { Scene, Body } from './types'
 const scalar = String.raw`[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?`
 function clean(q: string) {
@@ -10,30 +12,45 @@ function clean(q: string) {
     .replace(/(\d)[×*]10\^?([+-]?\d+)/g, '$1e$2')
 }
 type Tree = { ohms: number } | { series: boolean; children: Tree[] }
-function network(question: string, t: string): Scene {
+function request(t: string) {
+  const index = t.search(/求|问|计算/)
+  if (index >= 0) return index
+  if (/多少|几欧|多大|多长|几米|几秒|\?/.test(t)) {
+    const i = Math.max(...['。', ',', ';'].map((x) => t.lastIndexOf(x)))
+    const last = t.slice(i + 1)
+    const target = last.search(/等效电阻|总电阻|总阻值|总电流|总功率|电源电流|回转半径|轨道半径|半径|周期/)
+    return i + 1 + Math.max(target, 0)
+  }
+  return -1
+}
+function network(question: string, t: string): { scene: Scene; tree: Tree } {
   guard(
     !/电容|电感|电动机|灯泡|开关|变阻|短路|断路|内阻|电池|电压表|电流表|相同|均为|一样|各为|分别|支路|两组|交流|又将|改变|若|换成|未知|[()]/.test(
       t,
     ),
     '请按连接次序分别列出理想直流电源与各定值电阻。',
   )
-  const ask = t.search(/求|问|计算/)
+  const ask = request(t)
   const given = ask < 0 ? t : t.slice(0, ask),
     query = ask < 0 ? '' : t.slice(ask)
   guard(
-    /电源|总电压/.test(given) && !/支路|分压|电阻两端|并联部分|R\d|第[一二三四\d]|时间|热量|能量/.test(query),
+    !/支路|分压|电阻两端|并联部分|R\d|第[一二三四\d]|时间|热量|能量/.test(query),
     '请明确总电源电压和全电路的所求量。',
   )
   const voltage = Array.from(given.matchAll(new RegExp('(' + scalar + ')(m?V|伏特?|毫伏)', 'g')))
   guard(
-    voltage.length === 1 &&
-      /电源|总电压/.test(
-        given.slice(Math.max(0, voltage[0].index! - 12), voltage[0].index! + voltage[0][0].length + 9),
-      ),
+    (voltage.length === 0 && /等效电阻|总电阻|总阻值/.test(query) && !/电流|功率|电压/.test(query)) ||
+      (voltage.length === 1 &&
+        /电源|总电压/.test(
+          given.slice(Math.max(0, voltage[0].index! - 12), voltage[0].index! + voltage[0][0].length + 9),
+        )),
     '请只给出一个总电源电压。',
   )
-  const U = Number(voltage[0][1]) * (/m|毫/.test(voltage[0][2]) ? 0.001 : 1)
-  const code = given.replace(voltage[0][0], '').replace(/R\d+[:=]/g, '')
+  const U = !voltage.length ? undefined : Number(voltage[0][1]) * (/m|毫/.test(voltage[0][2]) ? 0.001 : 1)
+  const code = given
+    .replace(voltage[0]?.[0] ?? '', '')
+    .replace(/再(?:把|将)(?:这|该|上述|前述)(?:一)?组(?:电阻|电路)?(?:再)?(?:与|和|同)/g, '再与')
+    .replace(/R\d+[:=]/g, '')
   const re = new RegExp('(' + scalar + ')(kΩ|Ω|欧姆?|千欧姆?)|串联|并联', 'g')
   const sequence = Array.from(code.matchAll(re))
   const residue = code.replace(re, '').replace(/[两一二三四五六七八九]个/g, '')
@@ -56,7 +73,7 @@ function network(question: string, t: string): Scene {
           /再与|再和|后与|后和|接着与|然后与|再将|然后和|再同/.test(part),
           '请明确前一组电阻和后一组的连接次序。',
         )
-      const count = part.match(/([一两二三四五六七八九])个电阻/)
+      const count = part.match(/([一两二三四五六七八九])个(?:定值)?电阻/)
       if (count)
         guard(
           '零一二三四五六七八九'.indexOf(count[1].replace('两', '二')) === pending.length,
@@ -90,13 +107,16 @@ function network(question: string, t: string): Scene {
   if (/电阻|阻值/.test(query)) targets.push('resistance')
   if (/功率/.test(query)) targets.push('power')
   guard(targets.length, '支持求总电阻、电源电流和总功率。')
-  return { title: '逐级连接的电阻网络', question, domain: 'circuit', voltage: U, bodies, targets }
+  return {
+    scene: { title: '逐级连接的电阻网络', question, domain: 'circuit', voltage: U, bodies, targets },
+    tree: root,
+  }
 }
 
 function cyclotron(question: string, t: string): Scene {
-  const query = t.slice(t.search(/求|问|计算/))
+  const query = t.slice(request(t))
   guard(
-    /忽略重力|不计重力|重力不计/.test(t) &&
+    /忽略重力|不计重力|重力不计|[只仅](?:考虑|受)(?:到)?(?:磁场力|洛伦兹力)/.test(t) &&
       /垂直(?:于)?(?:匀强)?磁场|沿垂直.*?方向/.test(t) &&
       !/电场|阻力|边界|成角|非匀强|有界|圆形|正方形|半平面|碰撞|区域|偏转角|板|变速|交变|相反|两[颗个]|均为|不垂直|与.*?夹角|作用时间|以外|不忽略/.test(
         t,
@@ -128,6 +148,7 @@ function cyclotron(question: string, t: string): Scene {
       Object.values(values).every(Number.isFinite) &&
       values.m > 0 &&
       values.b > 0 &&
+      Number.isFinite(values.q) &&
       values.q !== 0 &&
       values.v > 0 &&
       values.v < 3e7,
@@ -157,7 +178,7 @@ function cyclotron(question: string, t: string): Scene {
 }
 export function electrical(question: string): Scene | null {
   const t = clean(question)
-  if (/串联/.test(t) && /并联/.test(t) && /Ω|欧姆/.test(t)) return network(question, t)
+  if (/串联/.test(t) && /并联/.test(t) && /Ω|欧姆/.test(t)) return network(question, t).scene
   if (
     /匀强磁场/.test(t) &&
     /粒子|质子|电子|离子/.test(t) &&
@@ -167,4 +188,43 @@ export function electrical(question: string): Scene | null {
   )
     return cyclotron(question, t)
   return null
+}
+/** With no source we cannot report a current. Reduce the tree and verify
+ * the result using an independent nodal solve with a 1 V test potential. */
+export function resistanceOnly(question: string): ExamReport | null {
+  const t = clean(question)
+  if (
+    !/串联|并联/.test(t) ||
+    !/Ω|欧姆/.test(t) ||
+    !/总电阻|等效电阻|总阻值/.test(t) ||
+    /\d(?:m?V|伏)/.test(t)
+  )
+    return null
+  const { scene, tree } = network(question, t)
+  guard(scene.targets?.length === 1 && scene.targets[0] === 'resistance', '电压未知，只能求等效电阻。')
+  const steps: Working[] = []
+  function reduce(t: Tree): number {
+    if ('ohms' in t) return t.ohms
+    const list = t.children.map(reduce)
+    const s = list.reduce((sum, x) => sum + (t.series ? x : 1 / x), 0)
+    const R = t.series ? s : 1 / s
+    const terms = list.map((x) => (t.series ? val(x) : tex`\frac1{${val(x)}}`)).join('+')
+    steps.push({
+      title: t.series ? '串联相加' : '并联时电导相加',
+      detail: '各阻值以 Ω 为单位，化简后作为一个电阻参与下一步。',
+      tex: 'R=' + (t.series ? terms : tex`\left(${terms}\right)^{-1}`) + tex`=${val(R)}\,\Omega`,
+    })
+    return R
+  }
+  const result = reduce(tree)
+  const check = circuit({ ...scene, voltage: 1 }).metrics.find((m) => m.key === 'current')!.value
+  close(result * check, 1, '电阻等效与节点电流')
+  return {
+    title: '等效电阻',
+    conditions: ['电路中有 ' + scene.bodies.length + ' 个定值电阻。按成组连接的顺序化简。'],
+    steps,
+    answers: [{ key: 'resistance', label: '总电阻', value: result, unit: 'Ω' }],
+    checks: ['用 1 V 测试电压独立列节点电流方程，等效结果一致。此测试电压不是题设电源电压。'],
+    missing: [],
+  }
 }

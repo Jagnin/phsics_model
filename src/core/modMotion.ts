@@ -24,6 +24,7 @@ export function impact(s: Scene): Solution {
   const v2 = (p + m * e * (u - w)) / (m + n)
   const before = (m * u ** 2 + n * w ** 2) / 2
   const after = (m * v1 ** 2 + n * v2 ** 2) / 2
+  const leftPositive = e === 0 && s.targets?.includes('commonVelocityLeft')
   const loss = ((1 - e ** 2) * m * n * (u - w) ** 2) / (2 * (m + n))
   close(p, m * v1 + n * v2, '动量守恒', Math.abs(m * u) + Math.abs(n * w))
   close(before, after + loss, '动能变化')
@@ -54,6 +55,9 @@ export function impact(s: Scene): Solution {
         ? [
             metric('commonVelocity', '碰后共同速度', 'v', 'm/s', v1),
             metric('commonSpeed', '碰后共同速率', '|v|', 'm/s', Math.abs(v1)),
+            ...(leftPositive
+              ? [metric('commonVelocityLeft', '碰后共同速度（向左为正）', 'v左', 'm/s', -v1)]
+              : []),
           ]
         : []),
       metric('time', '碰撞时刻', 't₀', 's', tc),
@@ -84,6 +88,16 @@ export function impact(s: Scene): Solution {
         tex`\begin{aligned}v_2-v_1&=e(u_1-u_2)\\ (v_1,v_2)&=(${val(v1)},${val(v2)})\,\mathrm{m/s}\end{aligned}`,
         tc,
       ),
+      ...(leftPositive
+        ? [
+            step(
+              '按题设换算正方向',
+              '画面与前面推导采用向右为正。题设取向左为正，速度读数取相反数。',
+              tex`v_{\text{左}}=-v_1=${val(-v1)}\,\mathrm{m/s}`,
+              tc,
+            ),
+          ]
+        : []),
       step(
         '核对动能变化',
         e === 1 ? '弹性碰撞中，总动能保持不变。' : '动能的减少量可转化为内能、声能等。',
