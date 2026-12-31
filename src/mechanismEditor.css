@@ -1,0 +1,130 @@
+.input-modal .assembly-editor {
+  color: #344d68;
+  overflow-wrap: anywhere;
+}
+.assembly-editor summary {
+  flex-wrap: wrap;
+  row-gap: 3px;
+}
+.assembly-editor summary svg {
+  flex: none;
+}
+.assembly-entry {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 0;
+  border-bottom: 1px solid #dbe5ee;
+}
+.assembly-entry b {
+  max-width: 30%;
+  background: #e4eefc;
+  color: #245794;
+  padding: 4px 6px;
+  border-radius: 5px;
+}
+.assembly-entry span {
+  flex: 1;
+  font-variant-numeric: tabular-nums;
+}
+.assembly-entry.is-editing {
+  color: #1759ba;
+}
+.assembly-entry button,
+.assembly-term button {
+  color: #4d6988;
+  width: 34px;
+  height: 35px;
+  flex: none;
+  border-radius: 6px;
+}
+.assembly-editor button:disabled {
+  opacity: 0.35;
+}
+.assembly-entry button:not(:disabled):hover,
+.assembly-term button:not(:disabled):hover {
+  background: #e4eefc;
+}
+.assembly-actions,
+.assembly-fields {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.assembly-actions {
+  align-items: center;
+  justify-content: end;
+  gap: 12px;
+}
+.assembly-actions .outline {
+  font-size: 13px;
+  height: 35px;
+  padding: 0 12px;
+}
+.assembly-fields label,
+.assembly-term label {
+  display: grid;
+  flex: 1 1 122px;
+  min-width: 0;
+  gap: 4px;
+  font-size: 12px;
+}
+.assembly-term {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) auto;
+  gap: 8px;
+  align-items: end;
+  margin-top: 10px;
+}
+.assembly-form input,
+.assembly-form select {
+  width: 100%;
+  min-width: 0;
+  border-radius: 6px;
+  padding: 0 6px;
+  border: 1px solid #ccd9e6;
+  height: 35px;
+  color: #183754;
+  background: #fff;
+  font-size: 13px;
+}
+.assembly-more {
+  min-height: 34px;
+  color: #1759ba;
+  margin-top: 4px;
+}
+.assembly-preview {
+  background: #e6f0fb;
+  border-left: 3px solid #7aa7e2;
+  border-radius: 4px;
+  padding: 7px 10px;
+  margin-top: 8px;
+  color: #214e80;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 540px) {
+  .assembly-editor {
+    padding: 11px;
+  }
+  .assembly-fields label {
+    flex-basis: 42%;
+  }
+  .assembly-fields,
+  .assembly-term,
+  .assembly-actions {
+    gap: 6px;
+  }
+  .assembly-entry button,
+  .assembly-term button,
+  .assembly-actions .outline,
+  .assembly-form input,
+  .assembly-form select {
+    height: 40px;
+  }
+  .assembly-editor .assembly-actions .outline {
+    padding: 0 10px;
+  }
+}

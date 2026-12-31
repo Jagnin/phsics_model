@@ -18,6 +18,7 @@ import type { Metric, Scene, Solution } from './core/types'
 import { fmt, nearest } from './core/solve'
 import { ModuleDiagram } from './core/ModuleDiagram'
 import { geometry } from './scene/geometry'
+import { mechanismSummary } from './scene/mechanism'
 import { home, render, type Layers } from './scene/draw'
 import { Graph } from './charts'
 import { StageStrip } from './scene/StageStrip'
@@ -30,6 +31,7 @@ const layerNames: Record<keyof Layers, string> = {
   acceleration: '加速度',
   path: '轨迹',
   axes: '坐标轴',
+  spin: '转动',
 }
 type Props = {
   scene: Scene
@@ -54,6 +56,7 @@ export default function SceneView(props: Props) {
     force: true,
     velocity: true,
     acceleration: false,
+    spin: true,
     path: staged || !scene.bodies.every((b) => b.kind === 'rail'),
     axes: true,
   })
@@ -77,7 +80,9 @@ export default function SceneView(props: Props) {
       ? ['vx', 'vy', 'a'].map((key) => metrics.find((m) => m.key === key)!)
       : scene.domain === 'field'
         ? metrics.filter((m) => ['x', 'y', 'v'].includes(m.key.split('.').at(-1)!)).slice(0, 3)
-        : (live ? movingMetrics : metrics).slice(0, 3)
+        : scene.domain === 'mechanism'
+          ? mechanismSummary(scene, movingMetrics)
+          : (live ? movingMetrics : metrics).slice(0, 3)
   const pick = (i: number) => {
     setPlaying(false)
     seek(Math.max(0, Math.min(frames.length - 1, i)))
@@ -136,7 +141,12 @@ export default function SceneView(props: Props) {
   }
   return (
     <section
-      className={'scene panel' + (expanded ? ' expanded' : '') + (staged ? ' with-stages' : '')}
+      className={
+        'scene panel' +
+        (expanded ? ' expanded' : '') +
+        (staged ? ' with-stages' : '') +
+        (scene.domain === 'mechanism' ? ' machinery' : '')
+      }
       aria-label="物理场景"
     >
       <div className={'world' + (!live ? ' flat' : '')}>
@@ -211,6 +221,11 @@ export default function SceneView(props: Props) {
             />
             <div className="layers">
               {mobileLayers.map((k) => {
+                if (
+                  k === 'spin' &&
+                  (scene.domain !== 'mechanism' || !scene.bodies.some((b) => b.shape || b.inertia))
+                )
+                  return null
                 if (k === 'force' && !frames.some((f) => f.bodies.some((b) => b.forces.length))) return null
                 if (k === 'acceleration' && scene.domain === 'collision') return null
                 return (

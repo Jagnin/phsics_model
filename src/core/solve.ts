@@ -1,6 +1,8 @@
 import { solveInverse } from './inverse'
+import { solveMechanism } from './mechanism'
 import { staged } from './stageSchema'
 import { stageExamples } from './stageExamples'
+import { mechanismExamples } from './mechanismExamples'
 import { solveStages } from './stages'
 import { fieldExamples, solveField } from './field'
 import { prioritized } from './targets'
@@ -29,6 +31,7 @@ const reverse: Scene = {
 }
 export const examples: Scene[] = [
   intro,
+  ...mechanismExamples,
   ...stageExamples,
   ...dynamicsExamples,
   ...moduleExamples,
@@ -61,7 +64,7 @@ export function audit(scene: Scene, s: Solution) {
     s.metrics.every((m) => Number.isFinite(m.value)),
     '计算结果超出数值范围。',
   )
-  const dynamic = ['dynamics', 'collision', 'circular', 'field'].includes(scene.domain)
+  const dynamic = ['dynamics', 'collision', 'circular', 'field', 'mechanism'].includes(scene.domain)
   if (!dynamic) return
   const { frames } = s
   ensure(frames.length >= 2 && frames[0].t === 0, '缺少有效运动初始帧。')
@@ -119,15 +122,17 @@ export function solve(input: unknown): Solution {
   const scene = validate(input)
   const inverse = scene.displacement !== undefined || scene.finalSpeed !== undefined
   const result =
-    scene.domain === 'dynamics'
-      ? staged(scene)
-        ? solveStages(scene)
-        : inverse
-          ? solveInverse(scene)
-          : solveDynamics(scene)
-      : scene.domain === 'field'
-        ? solveField(scene)
-        : solveModule(scene)
+    scene.domain === 'mechanism'
+      ? solveMechanism(scene)
+      : scene.domain === 'dynamics'
+        ? staged(scene)
+          ? solveStages(scene)
+          : inverse
+            ? solveInverse(scene)
+            : solveDynamics(scene)
+        : scene.domain === 'field'
+          ? solveField(scene)
+          : solveModule(scene)
   audit(scene, result)
   if (scene.targets?.length) prioritized(scene, result.metrics)
   return {

@@ -23,6 +23,9 @@ type Dimension =
   | 'stiffness'
   | 'finalSpeed'
   | 'impulse'
+  | 'torque'
+  | 'inertia'
+  | 'spin'
 
 const units: [Dimension, number, string][] = [
   ['mass', 1, 'kg 千克 公斤'],
@@ -41,6 +44,16 @@ const units: [Dimension, number, string][] = [
   ['speed', 0.01, 'cm/s 厘米/秒'],
   ['acceleration', 1, 'm/s2 米/秒2 米每二次方秒 米每秒平方 米/秒平方 N/kg 牛/千克'],
   ['angle', 1, '° 度 deg'],
+  ['angle', 180 / Math.PI, 'rad 弧度'],
+  ['spin', 1, 'rad/s rad·s-1 弧度每秒 弧度/秒'],
+  ['spin', Math.PI / 180, '°/s 度/秒 度每秒'],
+  ['spin', Math.PI / 30, 'rpm r/min 转/分 转/分钟 转每分钟'],
+  ['spin', Math.PI * 2, 'r/s 转/秒 转每秒'],
+  ['torque', 1, 'N·m N⋅m N*m Nm 牛·米 牛米 牛顿米 牛顿·米'],
+  ['torque', 0.01, 'N·cm N⋅cm N*cm Ncm'],
+  ['torque', 1000, 'kN·m kN⋅m kN*m kNm'],
+  ['inertia', 1, 'kg·m2 kg⋅m2 kg*m2 kgm2 千克米平方 千克·米2'],
+  ['inertia', 1e-7, 'g·cm2 g⋅cm2 g*cm2 gcm2'],
   ['force', 1, 'N 牛顿 牛'],
   ['force', 1000, 'kN 千牛'],
   ['impulse', 1, 'N·s N⋅s N*s Ns kg·m/s kg*m/s 牛秒 牛·秒 牛顿秒'],
@@ -90,6 +103,9 @@ function numeral(token: string, position: number, text: string) {
 
 const labels: [RegExp, Dimension, string][] = [
   [/(重力加速度|(?:^|[^a-zA-Z])g|取g)$/, 'gravity', '重力加速度 g 应用 m/s²'],
+  [/(角速度|转速|ω)$/, 'spin', '角速度应使用 rad/s 或转/分'],
+  [/(力矩|转矩|扭矩|τ)$/, 'torque', '力矩应使用 N·m'],
+  [/转动惯量$/, 'inertia', '转动惯量应使用 kg·m²'],
   [/(加速度|(?:^|[^a-zA-Z])a)$/, 'acceleration', '加速度应使用 m/s²'],
   [/(质量|质量为|(?:^|[^a-zA-Z])m)$/, 'mass', '质量应使用 kg 或 g'],
   [/(速度|速率|初速|(?:^|[^a-zA-Z])v)$/, 'speed', '速度应使用 m/s 或 km/h'],
@@ -179,7 +195,7 @@ export function extract(question: string) {
     .replace(/([0-9.]+)[×*]10\^([+-]?\d+)/g, '$1e$2')
     .replace(/\^([23])/g, '$1')
     .replace(/m[·⋅]s-([12])/g, (_, p: string) => (p === '2' ? 'm/s2' : 'm/s'))
-    .replace(/(?<![a-zA-Z\d])([nRrvVUμm])_?\d+(?=[=为是分别、和与,])/g, '$1')
+    .replace(/(?<![a-zA-Z\d·⋅*])([nRrvVUμm])_?\d+(?=[=为是分别、和与,])/g, '$1')
     .replace(/(?:大小|分别)?(?:等于|[为是取约=:]){1,4}(?=[+\-.\d])/g, '=')
     // The same separator works for “A质量…,B质量…” and “甲车…；乙车…”.
     .replace(
@@ -207,7 +223,7 @@ export function extract(question: string) {
     if (label) {
       const [, expected, hint] = label
       if (expected === 'gravity' && (!unit || dim === 'acceleration')) dim = expected
-      if (!unit && expected === 'speed' && Number(match[0]) === 0) dim = 'speed'
+      if (!unit && (expected === 'speed' || expected === 'spin') && Number(match[0]) === 0) dim = expected
       if (!unit && ['index', 'mu', 'muStatic', 'restitution', 'strands', 'efficiency'].includes(expected))
         dim = expected
       if (dim !== expected) throw new Error('请核对量纲，' + hint + '。')

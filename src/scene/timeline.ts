@@ -48,11 +48,13 @@ export function boundaryAt(ranges: StageRange[], index: number, pinned: number) 
 export function seriesName(metric: Metric, result: Solution, phase?: number) {
   const match = /^([vap])(\d*)$/.exec(metric.key)
   const stages = result.stages
-  const label = metric.label.replace(/碰后|末(?=速|加|横|纵|动|支|摩|功|张|弹|相)/g, '')
+  const label = metric.label.replace(/碰后|末(?=速|加|横|纵|动|支|摩|功|张|弹|相|角|自|转|法)/g, '')
   if (!match || !stages?.length) return label
   const i = +(match[2] || 1) - 1
   const body = stages[0].scene.bodies[i]
-  if (body?.kind !== 'rail' || !stages.some((s) => s.scene.bodies[i]?.kind === 'free')) return label
+  const free = (phase: Stage) =>
+    phase.scene.bodies[i]?.kind === 'free' || phase.scene.bodies[i]?.motion === 'plane'
+  if ((body?.kind !== 'rail' && body?.motion !== 'path') || !stages.some(free)) return label
   const names =
     match[1] === 'v'
       ? ['沿轨速度', '飞行速率']
@@ -62,7 +64,7 @@ export function seriesName(metric: Metric, result: Solution, phase?: number) {
   return (
     body.id +
     ' ' +
-    (phase === undefined ? names.join(' / ') : names[stages[phase]?.scene.bodies[i]?.kind === 'free' ? 1 : 0])
+    (phase === undefined ? names.join(' / ') : names[stages[phase] && free(stages[phase]) ? 1 : 0])
   )
 }
 

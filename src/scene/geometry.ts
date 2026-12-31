@@ -1,13 +1,10 @@
-import { Vector3 } from 'three'
+import type { Vector3 } from 'three'
 import { resolvePulley } from '../core/dynModel'
 import type { Scene, Solution, Frame, Link } from '../core/types'
 import { stageRanges } from './timeline'
-
-export const rot = (degrees: number) => (degrees * Math.PI) / 180
-export const V = (x = 0, y = 0, z = 0) => new Vector3(x, y, z)
-export const plus = (p: Vector3, u: Vector3, k = 1) => p.clone().addScaledVector(u, k)
-export const axis = (a: number) => V(Math.cos(a), Math.sin(a))
-export const normal = (a: number) => V(-Math.sin(a), Math.cos(a))
+import { V, plus, axis, normal, rot } from './basis'
+import { mechanismGeometry } from './mechanism'
+export { V, plus, axis, normal, rot } from './basis'
 export interface Rail {
   left: Vector3
   right: Vector3
@@ -141,6 +138,8 @@ export function geometry(scene: Scene, solution: Solution) {
     max.max(p)
   }
   tracks.forEach((track) => track.forEach(include))
+  const apparatus = scene.domain === 'mechanism' ? mechanismGeometry(scene, solution) : undefined
+  apparatus?.bounds.forEach(include)
   const circular = scene.domain === 'circular',
     collision = scene.domain === 'collision'
   if (circular) include(V())
@@ -152,6 +151,7 @@ export function geometry(scene: Scene, solution: Solution) {
   const span = max.distanceTo(min) || 1
   const complex = ranges.length > 1
   const sizes = scene.bodies.map((b, i) => {
+    if (apparatus) return 2 * apparatus.radii[i]
     if (circular) return span * 0.048
     if (collision) return span * 0.085
     if (scene.domain === 'field' || b.kind === 'free') return span * 0.061
@@ -182,6 +182,7 @@ export function geometry(scene: Scene, solution: Solution) {
   )
   const rails: Rail[] = []
   const bounds = displayPaths.flat()
+  if (apparatus) apparatus.bounds.forEach((p) => bounds.push(p))
   const margin = span * (tracks.length === 1 ? (complex ? 0.093 : 0.205) : 0.11)
   const phaseOf = frames.map((f) => f.phase ?? 0)
   const guideCache = new Map<string, Vector3[]>()
@@ -339,6 +340,7 @@ export function geometry(scene: Scene, solution: Solution) {
     Math.max(1e-12, ...frames.map((f) => Math.hypot(f.bodies[i].ax, f.bodies[i].ay))),
   )
   return {
+    apparatus,
     scene,
     frames,
     paths,

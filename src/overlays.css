@@ -223,6 +223,8 @@ dialog::backdrop {
   height: 16px;
 }
 .input-label {
+  flex-wrap: wrap;
+  gap: 8px;
   margin: 12px 0 8px;
   font-weight: 550;
 }
@@ -306,7 +308,33 @@ dialog::backdrop {
 }
 .submit {
   justify-content: end;
+  flex-wrap: wrap;
   margin-top: 18px;
+}
+.input-label .btns,
+.chosen-readings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  max-width: 100%;
+}
+.chosen-readings {
+  margin-top: 12px;
+}
+.chosen-readings button {
+  color: #235baf;
+  border: 1px solid #c4d9f7;
+  border-radius: 7px;
+  font-size: 12px;
+  padding: 4px 8px;
+  background: white;
+  overflow-wrap: anywhere;
+}
+.event-editor textarea[aria-label='实验题目描述'] {
+  height: 74px;
+  min-height: 58px;
+  resize: vertical;
+  margin-top: 6px;
 }
 .spin {
   animation: spin 1s linear infinite;

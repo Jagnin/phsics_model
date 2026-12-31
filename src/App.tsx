@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowLeftRight,
   Boxes,
@@ -15,14 +15,15 @@ import {
 } from 'lucide-react'
 import { intro, solve, nearest } from './core/solve'
 import { schemas } from './core/validate'
-import { aiStatus } from './core/parse'
+import { aiStatus } from './core/aiStatus'
 import type { Scene } from './core/types'
 import Analysis from './Analysis'
 import { Parameters } from './Parameters'
 import FitPanel from './FitPanel'
 import SceneView from './SceneView'
-import { ProblemInput, type Status } from './Input'
+import type { Status } from './Input'
 import { Knowledge, Library } from './Library'
+const ProblemInput = lazy(() => import('./Input').then(({ ProblemInput }) => ({ default: ProblemInput })))
 
 type Page = '模型库' | '知识地图' | '最近打开' | '新题求解' | '编辑模型' | '解析设置'
 function Modal({ name, close, children }: { name: Page; close: () => void; children: ReactNode }) {
@@ -231,6 +232,7 @@ export default function App() {
             <Parameters scene={scene} base={base} update={update} edit={edit} />
             {result &&
               (scene.domain === 'collision' ||
+                scene.domain === 'mechanism' ||
                 (scene.domain === 'dynamics' &&
                   scene.finalSpeed === undefined &&
                   scene.displacement === undefined)) && (
@@ -257,7 +259,9 @@ export default function App() {
           ) : page === '解析设置' ? (
             <Settings status={status} />
           ) : (
-            <ProblemInput status={status} initial={scene} json={page === '编辑模型'} load={load} />
+            <Suspense fallback={<p role="status">正在加载本地编辑器…</p>}>
+              <ProblemInput status={status} initial={scene} json={page === '编辑模型'} load={load} />
+            </Suspense>
           )}
         </Modal>
       )}

@@ -28,9 +28,10 @@ function branch(s: Scene, r: Solution, pathKey: string) {
   const path = r.stages?.map((stage) => [
     stage.kind,
     stage.ruleIds,
-    stage.kind === 'rule' ? '' : stage.label.split(' · ')[0],
+    stage.kind === 'rule' && s.domain !== 'mechanism' ? '' : stage.label.split(' · ')[0],
     stage.slack,
-    stage.scene.bodies.map((b) => b.kind),
+    stage.scene.bodies.map((b) => b.motion ?? b.kind),
+    stage.disabled,
     stage.scene.links?.map((l) => [l.kind, l.id, l.a, l.b]),
     stage.scene.contacts?.map((c) => [c.a, c.b, c.stick]),
   ])
@@ -42,7 +43,7 @@ function branch(s: Scene, r: Solution, pathKey: string) {
     const bodies = r.stages?.[f.phase ?? 0]?.scene.bodies ?? s.bodies
     bodies.forEach((b, i) => {
       if (
-        b.kind !== 'rail' ||
+        (b.kind !== 'rail' && b.motion !== 'path') ||
         (!b.mu &&
           !b.muStatic &&
           !b.beltSpeed &&
@@ -58,7 +59,13 @@ function branch(s: Scene, r: Solution, pathKey: string) {
   }
   const terminal = r.stages?.at(-1)?.scene ?? s
   const landing = s.ground
-    ? r.frames.at(-1)?.bodies.map((p, i) => terminal.bodies[i].kind === 'free' && Math.abs(p.y) < 1e-9)
+    ? r.frames
+        .at(-1)
+        ?.bodies.map(
+          (p, i) =>
+            (terminal.bodies[i].kind === 'free' || terminal.bodies[i].motion === 'plane') &&
+            Math.abs(p.y) < 1e-9,
+        )
     : undefined
   return JSON.stringify([path, motion, landing])
 }
@@ -69,8 +76,8 @@ export function fit(req: FitRequest): { scene: Scene; value: number; measured: n
   const { path, metric, target, min, max } = req
   const scene = validate(req.scene)
   guard(
-    scene.domain === 'dynamics' || scene.domain === 'collision',
-    '当前参数反求仅支持直轨、抛体与碰撞力学。',
+    scene.domain === 'dynamics' || scene.domain === 'collision' || scene.domain === 'mechanism',
+    '当前参数反求支持轨道、抛体、刚体与碰撞力学。',
   )
   guard(
     scene.displacement === undefined && scene.finalSpeed === undefined,

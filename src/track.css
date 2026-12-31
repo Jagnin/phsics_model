@@ -1,0 +1,23 @@
+.track-preview {
+  width: 100%;
+  height: auto;
+  margin: 12px 0 4px;
+  display: block;
+  border-radius: 8px;
+  background-color: white;
+  background-image: radial-gradient(#c6d8eb 1px, transparent 1px);
+  background-size: 15px 15px;
+}
+.input-label .btns {
+  flex-wrap: wrap;
+}
+@media (max-width: 600px) {
+  .input-label {
+    align-items: start;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .input-label .btns {
+    gap: 6px 12px;
+  }
+}

@@ -32,7 +32,11 @@ type Act = keyof typeof actions
 function read(json: string) {
   try {
     const s = validate(JSON.parse(json))
-    if (s.domain === 'dynamics' && s.displacement === undefined && s.finalSpeed === undefined) return s
+    if (
+      s.domain === 'mechanism' ||
+      (s.domain === 'dynamics' && s.displacement === undefined && s.finalSpeed === undefined)
+    )
+      return s
   } catch {
     /* The editable JSON can be incomplete while typing. */
   }
@@ -72,8 +76,8 @@ export function EventBuilder({ json, update }: { json: string; update: (s: strin
   const [error, fail] = useState('')
   if (!scene) return null
   const ids = scene.bodies.map((b) => b.id),
-    links = scene.links?.map(linkId) ?? [],
-    contacts = scene.contacts ?? [],
+    links = scene.couplings?.map((l) => l.id) ?? scene.links?.map(linkId) ?? [],
+    contacts = scene.strikes?.flatMap((s) => (s.b ? [{ a: s.a, b: s.b }] : [])) ?? scene.contacts ?? [],
     rules = scene.events ?? []
   const body = ids.includes(target) ? target : ids[0],
     source = ids.includes(watch) ? watch : ids[0]
@@ -169,11 +173,13 @@ export function EventBuilder({ json, update }: { json: string; update: (s: strin
             value={kind}
             onChange={(e) => trigger(e.target.value as Trigger['kind'])}
           >
-            {Object.entries(triggers).map(([k, v]) => (
-              <option key={k} disabled={k === 'impact' && !contacts.length} value={k}>
-                {v}
-              </option>
-            ))}
+            {Object.entries(triggers)
+              .filter(([k]) => scene.domain !== 'mechanism' || k !== 'distance')
+              .map(([k, v]) => (
+                <option key={k} disabled={k === 'impact' && !contacts.length} value={k}>
+                  {v}
+                </option>
+              ))}
           </select>
         </label>
         {kind === 'impact' ? (
@@ -214,11 +220,15 @@ export function EventBuilder({ json, update }: { json: string; update: (s: strin
         <label>
           执行动作
           <select aria-label="执行动作" value={act} onChange={(e) => select(e.target.value as Act)}>
-            {Object.entries(actions).map(([k, v]) => (
-              <option key={k} value={k} disabled={k === 'cut' && !links.length}>
-                {v}
-              </option>
-            ))}
+            {Object.entries(actions)
+              .filter(
+                ([k]) => scene.domain !== 'mechanism' || !['turn', 'bounce', 'mu', 'beltSpeed'].includes(k),
+              )
+              .map(([k, v]) => (
+                <option key={k} value={k} disabled={k === 'cut' && !links.length}>
+                  {v}
+                </option>
+              ))}
           </select>
         </label>
         {act === 'cut' ? (

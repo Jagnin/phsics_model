@@ -2,6 +2,7 @@ import type { Body, Scene } from './types'
 import type { Readings } from './parseQuantities'
 import { collision, lever, mixture, pulley, railPair } from './parseGroups'
 import { isStaged, parseStages } from './parseStages'
+import { asMechanism, isMechanism } from './parseMechanism'
 
 function need<T>(value: T | undefined, what: string): T {
   if (value === undefined) throw new Error('请补充' + what + '。')
@@ -353,7 +354,8 @@ export function asScene(question: string, text: string, q: Readings): Scene {
   }
   let scene: Scene
   if (/磁场|电场|带电|波长|核反应/.test(text)) unsupported('本地文字规则暂不支持该类物理现象')
-  if (isStaged(text, q)) scene = parseStages(question, text, q)
+  if (isMechanism(text, q)) scene = asMechanism(question, text, q)
+  else if (isStaged(text, q)) scene = parseStages(question, text, q)
   else if (/定滑轮/.test(text) && /悬挂|悬吊/.test(text)) scene = railPair(question, text, q)
   else if (/滑轮/.test(text)) scene = pulley(question, text, q)
   else if (/碰撞|相撞/.test(text)) scene = collision(question, text, q)

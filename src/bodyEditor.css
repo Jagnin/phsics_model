@@ -1,0 +1,23 @@
+.input-modal .body-editor {
+  color: #344d68;
+  overflow-wrap: anywhere;
+}
+.body-editor .assembly-fields {
+  display: grid;
+  align-items: end;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.body-editor .assembly-entry button:hover {
+  color: var(--blue);
+}
+.body-editor .assembly-entry span {
+  min-width: 0;
+}
+@media (max-width: 580px) {
+  .body-editor {
+    padding: 11px;
+  }
+  .body-editor .assembly-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

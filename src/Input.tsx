@@ -19,6 +19,10 @@ import { aiStatus, parseAI, parseOffline } from './core/parse'
 import { solve } from './core/solve'
 import { validate } from './core/validate'
 import { EventBuilder } from './EventBuilder'
+import { MechanismEditor } from './MechanismEditor'
+import { TrackEditor } from './TrackEditor'
+import { ObservationEditor } from './ObservationEditor'
+import { BodyEditor } from './BodyEditor'
 export type Status = Awaited<ReturnType<typeof aiStatus>>
 type Props = { status: Status; initial: Scene; json: boolean; load: (scene: Scene, source: string) => void }
 const compound =
@@ -124,6 +128,19 @@ export function ProblemInput({ initial, json, status, load }: Props) {
   const [review, setReview] = useState('')
   const file = useRef<HTMLInputElement>(null)
   const visual = mode === 1 || mode === 2
+  function build() {
+    const blank: Scene = {
+      domain: 'mechanism',
+      title: '自建力学实验',
+      question: text.trim() || '根据设定的初态和约束，观察各物体的受力与运动。',
+      duration: 2,
+      gravity: 9.8,
+      bodies: [{ id: 'A', motion: 'path', mass: 1, angle: 0, speed: 0, x: 0, y: 0 }],
+    }
+    setModel(JSON.stringify(blank, null, 2))
+    setReview('')
+    pick(3)
+  }
   const online = mode !== 3 && (useAI || visual)
   const attachment = mode === 2 ? ink : image
   function pick(m: number) {
@@ -264,7 +281,11 @@ export function ProblemInput({ initial, json, status, load }: Props) {
               ))}
             </details>
           )}
+          <BodyEditor json={model} update={setModel} />
+          <TrackEditor json={model} update={setModel} />
+          <MechanismEditor json={model} update={setModel} />
           <EventBuilder json={model} update={setModel} />
+          <ObservationEditor json={model} update={setModel} />
           <textarea
             className="code"
             aria-label="结构化模型 JSON"
@@ -295,6 +316,11 @@ export function ProblemInput({ initial, json, status, load }: Props) {
               为恢复系数，stick 表示永久粘连。allowSlack 开启松绳计算。传送带速度用 beltSpeed，世界坐标分力用
               fx、fy。
             </p>
+            <p>
+              进阶力学使用 mechanism。path 表示质心沿轨道运动，plane 表示平面自由运动，pin
+              表示绕固定轴转动。track 可拼接直线、圆弧与缓和曲线。couplings 组合绳、传动或弹簧，strikes
+              指定接触对与恢复系数。可在观察设置中选择所求量。
+            </p>
           </details>
         </div>
       ) : (
@@ -311,6 +337,16 @@ export function ProblemInput({ initial, json, status, load }: Props) {
                 </button>
                 <button className="link" onClick={() => changeText(multi)}>
                   多阶段例题
+                </button>
+                <button
+                  className="link"
+                  onClick={() =>
+                    changeText(
+                      '理想动滑轮由两股轻绳承重，绳绷紧。负载 A 质量 4 kg 随动滑轮升降；自由端悬挂 B 质量 3 kg。系统从静止释放，取 g=10，求 1 s 末各物体速度和绳张力。',
+                    )
+                  }
+                >
+                  动滑轮例题
                 </button>
               </div>
             )}
@@ -352,7 +388,7 @@ export function ProblemInput({ initial, json, status, load }: Props) {
             )
           ) : (
             <p className="explain">
-              本地规则支持部分多阶段运动、剪绳、连续碰撞、斜面、抛体和电路题。请写明初始条件、单位和方向，复杂连接请用结构化模型。
+              本地规则可提取部分曲轨、纯滚动、动滑轮、斜碰和多阶段题。请写明单位、方向与初始条件。复杂系统可从进阶力学示例开始编辑。
             </p>
           )}
         </>
@@ -363,6 +399,11 @@ export function ProblemInput({ initial, json, status, load }: Props) {
         </p>
       )}
       <div className="submit">
+        {mode === 0 && !online && (
+          <button className="outline" onClick={build}>
+            手动搭建力学模型
+          </button>
+        )}
         {online && !status.enabled ? (
           <button className="primary" onClick={() => pick(0)}>
             改用文字输入 <ArrowRight size={16} />

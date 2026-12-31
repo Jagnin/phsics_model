@@ -1,5 +1,6 @@
 /** Plain JSON, SI except angles in degrees and temperatures in °C. */
 export type Domain =
+  | 'mechanism'
   | 'field'
   | 'dynamics'
   | 'collision'
@@ -11,6 +12,17 @@ export type Domain =
   | 'optics'
   | 'thermal'
 export interface Body {
+  motion?: 'path' | 'plane' | 'pin'
+  track?: Segment[]
+  support?: 'left' | 'right' | 'guide'
+  exit?: 'fly' | 'straight' | 'repeat'
+  shape?: 'disk' | 'ring' | 'sphere' | 'rod'
+  inertia?: number
+  rotation?: number
+  spin?: number
+  torque?: number
+  rolling?: boolean
+  offset?: number
   id: string
   kind?: 'rail' | 'free'
   mass?: number
@@ -93,7 +105,29 @@ export interface Rule {
   when: Trigger
   actions: Action[]
 }
+export type Segment = { length: number; bend?: number; smooth?: boolean }
+export type Term = { body: string; coefficient: number; angular?: boolean }
+export type Coupling = {
+  id: string
+  kind: 'cable' | 'joint' | 'spring'
+  terms: Term[]
+  slack?: number
+  k?: number
+  extension?: number
+}
+export type Strike = {
+  a: string
+  b?: string
+  wall?: { angle: number; distance: number }
+  restitution: number
+  friction?: number
+  offsetA?: number
+  offsetB?: number
+  separation?: number
+}
 export interface Scene {
+  couplings?: Coupling[]
+  strikes?: Strike[]
   events?: Rule[]
   contacts?: Contact[]
   allowSlack?: boolean
@@ -127,6 +161,10 @@ export interface Force {
   fy: number
 }
 export interface State {
+  rotation?: number
+  spin?: number
+  tangent?: number
+  released?: boolean
   id: string
   x: number
   y: number
@@ -160,6 +198,7 @@ export interface Check {
   detail: string
 }
 export interface Stage {
+  disabled?: string[]
   balance?: Step
   condition?: string
   ruleIds?: string[]

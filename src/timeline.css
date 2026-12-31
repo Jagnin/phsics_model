@@ -222,3 +222,25 @@
     margin-top: 1px;
   }
 }
+.scene.machinery .layers {
+  max-width: calc(100% - 10px);
+}
+@media (max-width: 430px) {
+  .scene.machinery .layers {
+    gap: 1px;
+  }
+  .scene.machinery .layers button {
+    font-size: 11px;
+    gap: 3px;
+    padding-inline: 4px;
+  }
+}
+@media (max-width: 360px) {
+  .scene.machinery .layers button {
+    padding-inline: 3px;
+  }
+  .scene.machinery .layers button span {
+    width: 11px;
+    height: 11px;
+  }
+}

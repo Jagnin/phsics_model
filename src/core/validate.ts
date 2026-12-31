@@ -1,8 +1,15 @@
 import type { Domain, Scene } from './types'
 import { validateRules } from './stageSchema.ts'
+import { validateMechanism } from './mechanismSchema.ts'
 
 type Schema = { global: string; body: string; title: string; subject: string }
 export const schemas: Record<Domain, Schema> = {
+  mechanism: {
+    title: '曲轨与刚体系统',
+    subject: '力学',
+    global: 'duration gravity couplings strikes events ground',
+    body: 'motion mass angle speed x y shape radius inertia offset spin rotation torque rolling support track exit fx fy force mu muStatic',
+  },
   field: {
     global: 'gravity duration fields',
     body: 'mass charge speed angle x y',
@@ -30,6 +37,16 @@ export const schemas: Record<Domain, Schema> = {
   thermal: { global: '', body: 'mass specificHeat temperature', title: '热平衡', subject: '热学' },
 }
 export const quantities: Record<string, [string, string, string]> = {
+  friction: ['碰撞摩擦因数', 'μᵢ', '1'],
+  spin: ['初角速度', 'ω₀', 'rad/s'],
+  torque: ['力矩', 'τ', 'N·m'],
+  inertia: ['质心转动惯量', 'I', 'kg·m²'],
+  rotation: ['初始方位', 'φ₀', '°'],
+  offset: ['偏心距', 'd', 'm'],
+  length: ['轨道长度', 'L', 'm'],
+  bend: ['转向角', 'Δθ', '°'],
+  offsetA: ['接触臂 A', 'd₁', 'm'],
+  offsetB: ['接触臂 B', 'd₂', 'm'],
   fx: ['水平分力', 'Fₓ', 'N'],
   fy: ['竖直分力', 'Fᵧ', 'N'],
   beltSpeed: ['带速', 'u', 'm/s'],
@@ -199,5 +216,6 @@ export function validate(input: unknown): Scene {
     }
   }
   if (d === 'dynamics') validateRules(input as Scene)
+  if (d === 'mechanism') validateMechanism(input as Scene)
   return input as Scene
 }

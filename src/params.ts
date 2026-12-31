@@ -13,9 +13,16 @@ export type Field = {
   factor: number
 }
 const ranges: Record<string, [number, number, number]> = {
+  torque: [-20, 20, 0.1],
+  spin: [-30, 30, 0.1],
+  rotation: [-180, 180, 1],
+  offset: [-2, 2, 0.01],
+  bend: [-360, 360, 1],
+  length: [0.01, 10, 0.01],
   mass: [0.1, 10, 0.1],
   angle: [0, 89, 1],
   mu: [0, 1, 0.01],
+  friction: [0, 1, 0.01],
   muStatic: [0, 1, 0.01],
   gravity: [1, 20, 0.1],
   duration: [0.1, 8, 0.1],
@@ -53,11 +60,17 @@ export function fields(scene: Scene, base: Scene) {
         rail = 'kind' in item && item.kind === 'rail'
       if (linked && !prefix.startsWith('events.') && ['angle', 'x', 'y'].includes(key)) continue
       if (key === 'angle' && (scene.displacement !== undefined || scene.finalSpeed !== undefined)) continue
-      if (key === 'duration' && scene.ground) continue
+      if (key === 'duration' && scene.ground && scene.domain !== 'mechanism') continue
+      if (key === 'spin' && 'rolling' in item && item.rolling) continue
       let [label, symbol, unit] = q
       if (key === 'angle') label = rail ? '斜面倾角' : scene.domain === 'optics' ? '入射角' : '发射角'
       if (key === 'angle' && prefix.startsWith('events.')) label = '转轨角度'
       if (key === 'speed' && rail) label = '初速度'
+      if (scene.domain === 'mechanism') {
+        if (key === 'angle') label = '方向角'
+        if (key === 'radius' && 'shape' in item && item.shape === 'rod') label = '杆半长'
+        if (key === 'speed') label = '初速度'
+      }
       if (key === 'x' && scene.domain === 'lever') label = '有向力臂'
       const factor = key === 'angle' && rail && original[key] < 0 ? -1 : 1
       const value = raw * factor
@@ -71,6 +84,11 @@ export function fields(scene: Scene, base: Scene) {
       if (key === 'angle' && !rail && scene.domain !== 'optics') min = -90
       if (key === 'velocity' && scene.domain === 'circular') min = 0.1
       if (key === 'speed' && rail) min = -10
+      if (scene.domain === 'mechanism' && key === 'angle') {
+        min = -180
+        max = 180
+      }
+      if (key === 'speed' && 'motion' in item && item.motion === 'path') min = -20
       if (['ex', 'ey', 'bz', 'charge'].includes(key)) {
         min = -max
         step = power / 100
@@ -106,6 +124,15 @@ export function fields(scene: Scene, base: Scene) {
   )
   scene.links?.forEach((b, i) => read(b, base.links![i], 'links.' + i + '.', ''))
   scene.fields?.forEach((b, i) => read(b, base.fields![i], 'fields.' + i + '.', ''))
+  scene.bodies.forEach((b, i) =>
+    b.track?.forEach((s, j) =>
+      read(s, base.bodies[i].track![j], 'bodies.' + i + '.track.' + j + '.', b.id + ' 段 ' + (j + 1) + ' · '),
+    ),
+  )
+  scene.couplings?.forEach((l, i) => read(l, base.couplings![i], 'couplings.' + i + '.', l.id + ' · '))
+  scene.strikes?.forEach((c, i) =>
+    read(c, base.strikes![i], 'strikes.' + i + '.', c.a + '–' + (c.b ?? '挡板') + ' · '),
+  )
   scene.contacts?.forEach((b, i) =>
     read(b, base.contacts![i], 'contacts.' + i + '.', b.a + '–' + b.b + ' · '),
   )
@@ -147,6 +174,17 @@ export function patch(scene: Scene, field: Field, value: number) {
   let node = next as unknown as Record<string, unknown>
   for (const key of keys.slice(0, -1)) node = node[key] as Record<string, unknown>
   node[keys.at(-1)!] = Number((value * field.factor).toPrecision(12))
+  if (scene.domain === 'mechanism' && keys[0] === 'bodies') {
+    const b = next.bodies[+keys[1]],
+      old = scene.bodies[+keys[1]]
+    if (b.rolling) delete b.spin
+    if (keys[2] === 'radius' && old.radius) {
+      for (const l of next.couplings ?? [])
+        for (const term of l.terms)
+          if (term.body === b.id && term.angular && Math.abs(Math.abs(term.coefficient) - old.radius) < 1e-10)
+            term.coefficient = Math.sign(term.coefficient) * b.radius!
+    }
+  }
   if (keys[2] === 'speed' && next.links?.length) {
     const pending = [next.bodies[+keys[1]]]
     const visited = new Set<string>()

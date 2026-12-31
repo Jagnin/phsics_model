@@ -11,6 +11,7 @@ import {
   ShieldCheck,
 } from 'lucide-react'
 import katex from 'katex'
+import './events.css'
 import { prioritized } from './core/targets'
 import { Graph } from './charts'
 import { seriesName } from './scene/timeline'
@@ -66,7 +67,10 @@ export default function Analysis({ scene, result, edit, index, seek }: Props) {
     live = !!frame
   const phase = frame?.phase
   const stage = phase === undefined ? undefined : result.stages?.[phase]
-  const highlighted = stage ? steps.findLastIndex((s) => s.time !== undefined && s.time <= frame.t) : active
+  const highlighted =
+    stage && steps[active]?.time !== frame.t
+      ? steps.findLastIndex((s) => s.time !== undefined && s.time <= frame.t)
+      : active
   const choices = metrics.filter((m) => frame && m.key in frame.values)
   const selected = choices.find((m) => m.key === measure) ?? choices.find((m) => m.key === 'v') ?? choices[0]
   const pick = (n: number) => {
@@ -127,6 +131,9 @@ export default function Analysis({ scene, result, edit, index, seek }: Props) {
                   {stage.before && <th>切换前 v</th>}
                   <th>当前 v</th>
                   <th>当前 a</th>
+                  {scene.domain === 'mechanism' && scene.bodies.some((b) => b.shape || b.inertia) && (
+                    <th>ω</th>
+                  )}
                 </tr>
               </thead>
               <tbody>
@@ -138,12 +145,18 @@ export default function Analysis({ scene, result, edit, index, seek }: Props) {
                       {stage.before && <td>{fmt(stage.before.values['v' + k])}</td>}
                       <td>{fmt(frame.values['v' + k])}</td>
                       <td>{fmt(frame.values['a' + k])}</td>
+                      {scene.domain === 'mechanism' && scene.bodies.some((p) => p.shape || p.inertia) && (
+                        <td>{b.shape || b.inertia ? fmt(frame.values['omega' + k]) : '—'}</td>
+                      )}
                     </tr>
                   )
                 })}
               </tbody>
             </table>
-            <small>v（m/s）与 a（m/s²）沿轨带符号，飞行时取大小</small>
+            <small>
+              v（m/s）与 a（m/s²）沿轨带符号，其余取质心运动大小
+              {scene.bodies.some((b) => b.shape || b.inertia) && '。ω（rad/s）逆时针为正'}
+            </small>
           </div>
         )}
         {tab === '分步解析' ? (
@@ -182,11 +195,20 @@ export default function Analysis({ scene, result, edit, index, seek }: Props) {
               <p className="explain">所求相关量 · {requested.map((m) => m.label).join('、')}</p>
             )}
             <Conditions item={scene} />
-            {stage && <p className="explain">下列物体与连接按本阶段起点 {fmt(stage.start)} s 显示。</p>}
+            {stage && (
+              <p className="explain">
+                {scene.domain === 'mechanism'
+                  ? '初始几何与当前阶段的连接。轨道角从水平向右起算，长度沿质心轨迹测量。'
+                  : '下列物体与连接按本阶段起点 ' + fmt(stage.start) + ' s 显示。'}
+              </p>
+            )}
             {(stage?.scene ?? scene).bodies.map((b) => (
               <div key={b.id} className="object">
                 <h4>
-                  {b.id}{' '}
+                  {b.id} {b.motion && '· ' + { pin: '定轴', path: '轨道', plane: '平面' }[b.motion]}
+                  {b.shape &&
+                    ' · ' + { disk: '圆盘', ring: '薄环', rod: '均匀杆', sphere: '实心球' }[b.shape]}
+                  {b.rolling && ' · 纯滚动'}
                   {b.kind === 'rail'
                     ? '· 直线约束'
                     : b.kind === 'free'
@@ -196,6 +218,41 @@ export default function Analysis({ scene, result, edit, index, seek }: Props) {
                         : ''}
                 </h4>
                 <Conditions item={b} />
+                {b.track?.map((t, i) => (
+                  <p key={i} className="explain">
+                    第 {i + 1} 段 · {fmt(t.length, 5)} m · 转向 {t.bend ?? 0}°
+                  </p>
+                ))}
+              </div>
+            ))}
+            {scene.couplings?.map((l) => (
+              <div className="object" key={'c' + l.id}>
+                <h4>
+                  {l.id} · {{ cable: '轻绳', joint: '双向传动', spring: '弹簧' }[l.kind]}
+                  {stage?.disabled?.includes(l.id) && ' · 已切断'}
+                </h4>
+                <p className="explain">
+                  {l.terms
+                    .map(
+                      (t) =>
+                        t.body +
+                        ' ' +
+                        (t.angular ? '转角' : '位移') +
+                        ' × ' +
+                        t.coefficient +
+                        (t.angular ? ' m' : ''),
+                    )
+                    .join('，')}
+                </p>
+                <Conditions item={l} />
+              </div>
+            ))}
+            {scene.strikes?.map((c, i) => (
+              <div className="object" key={'strike' + i}>
+                <h4>
+                  {c.a} ↔ {c.b ?? '固定平面'} · {c.friction ? '粗糙冲击' : '光滑接触'}
+                </h4>
+                <Conditions item={c} />
               </div>
             ))}
             {scene.fields?.map((f) => (

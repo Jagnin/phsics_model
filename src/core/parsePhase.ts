@@ -48,10 +48,11 @@ export function phaseOf(scene: Scene, clause: string) {
     throw new Error('目前只读取事件紧邻的前后状态，不能把间隔一段时间后的状态当作事件瞬间。')
   let id: string
   if (/碰|相撞/.test(name)) {
-    if (!scene.contacts?.length) throw new Error('该问题未声明物体间的碰撞关系。')
-    if (scene.contacts.length > 1 && !num && !hit[0].startsWith('首次'))
+    const count = scene.contacts?.length ?? scene.strikes?.length
+    if (!count) throw new Error('该问题未声明物体间的碰撞关系。')
+    if (count > 1 && !num && !hit[0].startsWith('首次'))
       throw new Error('存在多对碰撞物体，请明确全程第几次碰撞。')
-    if (scene.contacts.length > 1 && /[A-H甲乙丙丁戊己庚辛]{2}/.test(clause.slice(0, hit.index)))
+    if (count > 1 && /[A-H甲乙丙丁戊己庚辛]{2}/.test(clause.slice(0, hit.index)))
       throw new Error('请按全程时间顺序指定碰撞序号，在“前”或“后”之后注明物体。')
     id = 'impact' + n
   } else {

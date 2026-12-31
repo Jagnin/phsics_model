@@ -2,6 +2,8 @@ import type { Vector3 } from 'three'
 import { V, axis, normal, plus, hangingRope, ropeSlack } from './geometry'
 import type { Geometry, Rail } from './geometry'
 import { fmt } from '../core/solve'
+import { mechanismPainter } from './mechanismDraw'
+import { applicationPoints } from './mechanism'
 
 export type Camera = { yaw: number; pitch: number; zoom: number }
 export type Layers = {
@@ -10,6 +12,7 @@ export type Layers = {
   acceleration: boolean
   path: boolean
   axes: boolean
+  spin?: boolean
 }
 type Point = { x: number; y: number }
 const colors = ['#235df2', '#f38435', '#04a883', '#844bdf', '#da5175']
@@ -22,6 +25,8 @@ const forceColor: Record<string, string> = {
   T: '#7d50dd',
   F: '#d244a0',
   Fₛ: '#8546c7',
+  轴力: '#059578',
+  接触力: '#c5670e',
 }
 export const home: Camera = { yaw: 0.38, pitch: 0.24, zoom: 1 }
 
@@ -71,7 +76,7 @@ export function render(canvas: HTMLCanvasElement, g: Geometry, index: number, ca
       (w * (narrow ? 0.87 : 0.79)) / (2 * u + span * 0.065),
       (h * (angled ? 0.805 : 0.74)) / (2 * v + span * 0.115),
       (0.93 * w) / span,
-      (0.98 * h) / span,
+      ((g.apparatus ? 1.28 : 0.98) * h) / span,
     ) * zoom
   const unit = px * span
   const ox = w * 0.5 + (narrow ? 5 : 8),
@@ -405,7 +410,7 @@ export function render(canvas: HTMLCanvasElement, g: Geometry, index: number, ca
     labelPos.y = Math.max(13, Math.min(h - 12, labelPos.y))
     labelPos.x = Math.max(17, Math.min(w - 17, labelPos.x))
     const font = 'italic 700 ' + (single ? (narrow ? 16 : 20) : narrow ? 14 : 17) + 'px Georgia, serif'
-    if (single && g.phases.length === 1) text(labelPos, label, color, font, true)
+    if (single && g.phases.length === 1 && !g.apparatus) text(labelPos, label, color, font, true)
     else {
       c.font = font
       const half = c.measureText(label).width / 2 + 2
@@ -433,7 +438,25 @@ export function render(canvas: HTMLCanvasElement, g: Geometry, index: number, ca
       labels.push({ p: at ?? labelPos, name: label, color, font, half })
     }
   }
+  const apparatus = g.apparatus
+    ? mechanismPainter(g.scene, g.apparatus, frame, {
+        c,
+        px,
+        view,
+        project,
+        colors,
+        line,
+        disk,
+        poly,
+        gradient,
+        text,
+        connection,
+        ball,
+        spin: layers.spin !== false,
+      })
+    : undefined
   grid()
+  apparatus?.ground()
   for (const field of g.scene.fields ?? []) {
     const electric = field.kind === 'electric'
     const length = electric ? Math.hypot(field.ex, field.ey) : Math.abs(field.bz)
@@ -508,25 +531,33 @@ export function render(canvas: HTMLCanvasElement, g: Geometry, index: number, ca
   const depthOrder = points.map((_, i) => i).sort((a, b) => points[a].dot(view) - points[b].dot(view))
   for (const i of depthOrder) {
     const pos = points[i]
-    if (g.circular || g.scene.domain === 'field' || g.scene.bodies[i].kind === 'free')
+    if (apparatus) apparatus.body(i)
+    else if (g.circular || g.scene.domain === 'field' || g.scene.bodies[i].kind === 'free')
       ball(pos, sizes[i] * 0.68, colors[i % colors.length])
     else block(i, pos)
   }
   for (const [i, b] of frame.bodies.entries()) {
     const p = project(points[i])
     const maxForce = Math.max(1e-30, ...b.forces.map((f) => Math.hypot(f.fx, f.fy)))
-    const arrow = Math.max(32, Math.min(125, unit * (single ? (g.phases.length > 1 ? 0.23 : 0.32) : 0.18)))
-    const vectors: Array<[number, number, number, string, string]> = []
+    const arrow = Math.max(
+      32,
+      Math.min(125, unit * (single ? (g.phases.length > 1 || apparatus ? 0.23 : 0.32) : 0.18)),
+    )
+    const vectors: Array<[number, number, number, string, string, Point?]> = []
+    const origins = apparatus && layers.force ? applicationPoints(g.scene, frame, i) : []
     if (layers.force)
-      for (const f of b.forces) {
+      for (const [k, f] of b.forces.entries()) {
+        const origin = origins[k]
         const size = Math.hypot(f.fx, f.fy)
-        if (size > 0)
+        if (size > (apparatus ? maxForce * 1e-12 : 0))
           vectors.push([
             f.fx / size,
             f.fy / size,
             arrow * (0.59 + (0.41 * size) / maxForce),
             forceColor[f.label] || '#8647e1',
-            ({ G: 'mg', N: 'Fₙ', 结合力: 'F粘' } as Record<string, string>)[f.label] || f.label,
+            origin?.name ??
+              (({ G: 'mg', N: 'Fₙ', 结合力: 'F粘' } as Record<string, string>)[f.label] || f.label),
+            origin?.at ? project(origin.at) : undefined,
           ])
       }
     const speed = Math.hypot(b.vx, b.vy),
@@ -536,9 +567,13 @@ export function render(canvas: HTMLCanvasElement, g: Geometry, index: number, ca
     if (layers.acceleration && acc > 1e-10)
       vectors.push([b.ax, b.ay, arrow * (0.54 + (0.29 * acc) / g.amax[i]), '#9638d2', 'a'])
     // Place neighbouring vectors in separate lanes, retaining the exact direction.
-    vectors.forEach(([x, y, len, color, name], j) => {
-      const same = vectors.flatMap(([dx, dy], k) =>
-        x * dx + y * dy > 0.98 * Math.hypot(x, y) * Math.hypot(dx, dy) ? [k] : [],
+    vectors.forEach(([x, y, len, color, name, origin], j) => {
+      const q = origin ?? p
+      const same = vectors.flatMap(([dx, dy, , , , start], k) =>
+        x * dx + y * dy > 0.98 * Math.hypot(x, y) * Math.hypot(dx, dy) &&
+        Math.hypot(q.x - (start ?? p).x, q.y - (start ?? p).y) < 10
+          ? [k]
+          : [],
       )
       let lane = same.indexOf(j) - (same.length - 1) / 2
       if (!single && name === 'v' && same.length === 1) {
@@ -554,10 +589,11 @@ export function render(canvas: HTMLCanvasElement, g: Geometry, index: number, ca
         })
         lane = peers.indexOf(i) - (peers.length - 1) / 2
       }
-      vector(p, x, y, len, color, name, -lane * (narrow ? 12 : 17))
+      vector(q, x, y, len, color, name, -lane * (narrow ? 12 : 17))
     })
     if (vectors.length) disk(p, single ? 4.2 : 3, '#fff', '#1c3960', 1.8)
   }
+  apparatus?.highlights()
   for (const l of labels) text(l.p, l.name, l.color, l.font, true)
   if (layers.axes) {
     const o = { x: 41, y: h - 42 }
@@ -576,6 +612,18 @@ export function render(canvas: HTMLCanvasElement, g: Geometry, index: number, ca
   canvas.dataset.frame = String(index)
   canvas.dataset.t = String(frame.t)
   canvas.dataset.phase = String(g.phaseOf[index])
-  canvas.dataset.links = String(joins.length)
-  canvas.dataset.slack = String(joins.filter((l) => ropeSlack(l, frame) > 0).length)
+  canvas.dataset.links = String(apparatus?.rig.count ?? joins.length)
+  canvas.dataset.slack = String(
+    apparatus
+      ? new Set(apparatus.rig.parts.filter((p) => p.extra > 0).map((p) => p.id)).size
+      : joins.filter((l) => ropeSlack(l, frame) > 0).length,
+  )
+  if (apparatus) {
+    canvas.dataset.contacts = String(apparatus.contacts.length)
+    canvas.dataset.wheels = String(apparatus.rig.wheels.filter((w) => w.moving).length)
+    canvas.dataset.rotation = frame.bodies.map((b) => b.rotation ?? '').join(',')
+    canvas.dataset.tracks = String(g.apparatus?.strips.length)
+  } else {
+    for (const key of ['contacts', 'wheels', 'rotation', 'tracks']) delete canvas.dataset[key]
+  }
 }

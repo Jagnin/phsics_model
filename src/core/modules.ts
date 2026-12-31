@@ -5,7 +5,12 @@ import { circuit, optics, thermal } from './modScience'
 
 const solvers = { collision: impact, circular, lever, pulley, fluid, circuit, optics, thermal }
 export function solveModule(s: Scene): Solution {
-  if (s.domain === 'dynamics' || s.domain === 'field' || !Object.hasOwn(solvers, s.domain))
+  if (
+    s.domain === 'dynamics' ||
+    s.domain === 'field' ||
+    s.domain === 'mechanism' ||
+    !Object.hasOwn(solvers, s.domain)
+  )
     throw new Error('此物理模型尚未支持。')
   return solvers[s.domain](s)
 }

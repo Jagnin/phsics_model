@@ -18,15 +18,15 @@ import { staged } from './core/stageSchema'
 import { schemas } from './core/validate'
 
 export type Loader = (scene: Scene, source: string) => void
-const subjects = ['全部', '多阶段', '力学', '电学', '光学', '热学']
+const subjects = ['全部', '进阶力学', '多阶段', '力学', '电学', '光学', '热学']
 const modules = [
   {
     name: '力学',
     icon: Orbit,
-    domains: ['dynamics', 'collision', 'circular', 'lever', 'pulley', 'fluid'],
+    domains: ['dynamics', 'mechanism', 'collision', 'circular', 'lever', 'pulley', 'fluid'],
     available:
-      '多物体分段运动、剪绳与重新绷紧、弹簧和定滑轮、传送带、连续正碰与粘连、变力与冲量、转轨和抛体、功与能量、动量、匀速圆周与引力圆轨道、杠杆平衡、滑轮组、压强与柱体浮沉',
-    todo: '刚体转动、同时多点冲击、斜碰、任意曲轨、非匀速圆周与椭圆轨道',
+      '分段曲轨与脱离、非匀速圆周、动滑轮与惯性卷筒、平面刚体转动和纯滚动、光滑斜碰与多点同时冲击、圆盘单点碰撞摩擦、剪绳与绷紧、弹簧、传送带、连续正碰与粘连、冲量、抛体、功与能量、动量、引力圆轨道、杠杆、压强与浮沉',
+    todo: '三维刚体、复杂表面自动接触、滑滚过渡、多点粗糙冲击、可伸长绳与椭圆轨道',
   },
   {
     name: '电学与磁学',
@@ -123,6 +123,7 @@ export function Library({
     (s) =>
       (group === '全部' ||
         schemas[s.domain].subject === group ||
+        (group === '进阶力学' && s.domain === 'mechanism') ||
         (group === '多阶段' && s.domain === 'dynamics' && staged(s))) &&
       (s.title + s.question + schemas[s.domain].title).includes(q.trim()),
   )
