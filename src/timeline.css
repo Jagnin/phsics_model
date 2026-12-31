@@ -275,3 +275,56 @@
     max-width: calc(100% - 95px);
   }
 }
+
+.compression-gauge {
+  position: absolute;
+  bottom: 13px;
+  right: 17px;
+  display: grid;
+  grid-template-columns: minmax(0, auto) max-content;
+  column-gap: 10px;
+  row-gap: 6px;
+  align-items: center;
+  padding: 8px 11px;
+  border-radius: 8px;
+  border: 1px solid #dce6f2;
+  background: #ffffffed;
+  color: #426080;
+  max-width: 235px;
+  font-size: 12px;
+}
+.compression-gauge span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.compression-gauge strong {
+  color: #a54b12;
+  font-variant-numeric: tabular-nums;
+}
+.compression-gauge i {
+  grid-column: 1/-1;
+  border-radius: 6px;
+  background: #e6edf5;
+  height: 4px;
+  overflow: hidden;
+}
+.compression-gauge b {
+  display: block;
+  height: 100%;
+  background: #ec873f;
+}
+@media (max-width: 700px) {
+  .compression-gauge {
+    bottom: 52px;
+    right: 9px;
+    max-width: 56%;
+    font-size: 11px;
+    column-gap: 6px;
+    row-gap: 4px;
+    padding: 5px 8px;
+  }
+  .world:has(.compression-gauge) .spatial-contact {
+    bottom: 98px;
+  }
+}

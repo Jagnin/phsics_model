@@ -30,7 +30,7 @@
 }
 .space-tabs {
   display: grid;
-  grid-template-columns: 1fr 1fr 1.2fr 1.4fr 1.25fr;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   padding: 6px;
   gap: 4px;
   border-bottom: 1px solid #e1e9f3;
@@ -201,6 +201,94 @@
   min-height: 38px;
   gap: 6px;
 }
+.space-endpoint,
+.space-mesh {
+  display: grid;
+  gap: 9px;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid #dce6f1;
+  background: #fff;
+  grid-template-columns: minmax(0, 1fr);
+}
+.space-endpoint small,
+.space-tools span {
+  font-size: 12px;
+  color: #577491;
+}
+.space-tools,
+.space-builder label.space-import {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.space-tools {
+  justify-content: space-between;
+}
+.space-tools label {
+  flex: 1;
+}
+.space-tools button,
+.space-builder label.space-import {
+  cursor: pointer;
+  color: #1856af;
+  gap: 4px;
+  min-height: 34px;
+  padding: 4px 7px;
+  font-size: 12px;
+  border-radius: 6px;
+  background: #ecf4ff;
+}
+.space-builder label.space-import {
+  position: relative;
+  justify-content: center;
+  min-height: 37px;
+  align-self: end;
+}
+.space-import:focus-within {
+  outline: 2px solid #266ac1;
+}
+.space-import input[type='file'] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.space-polygon {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+}
+.space-builder .space-polygon textarea {
+  width: 100%;
+  min-height: 140px;
+  font-family: Consolas, monospace;
+  line-height: 1.4;
+  padding: 7px;
+}
+.space-preview {
+  display: grid;
+  text-align: center;
+  align-items: center;
+  border-radius: 7px;
+  color: #315f94;
+  background: #f1f7ff;
+  padding: 3px 9px 9px;
+}
+.space-preview svg {
+  width: 100%;
+  max-height: 144px;
+}
+.space-builder .space-preview input[type='range'] {
+  height: 27px;
+  padding: 0;
+  margin: 0;
+  accent-color: #2875cd;
+}
+.space-preview b {
+  font-size: 12px;
+}
 @media (max-width: 560px) {
   .input-modal .input-label .btns {
     gap: 4px 8px;
@@ -218,7 +306,6 @@
     padding: 10px;
   }
   .space-tabs {
-    grid-template-columns: 0.9fr 0.9fr 1fr 1.35fr 1.35fr;
     gap: 2px;
     padding: 4px;
   }

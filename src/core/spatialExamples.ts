@@ -1,3 +1,4 @@
+import { coupledExamples } from './coupledExamples'
 import type { Body, Pair3, Scene, Surface, XYZ } from './types'
 const ball = (id: string, center: XYZ, linear: XYZ, angular: XYZ = [0, 0, 0], radius = 0.2): Body => ({
   id,
@@ -260,4 +261,5 @@ export const spatialExamples: Scene[] = [
     pairs: [contact('A', 'C', 0.2, 0.5), contact('B', 'C', 0.2, 0.5)],
     targets: ['at.impact1', 'Jn1', 'Jt1', 'vz3', 'wz3', 'loss'],
   },
+  ...coupledExamples,
 ]

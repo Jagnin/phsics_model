@@ -5,6 +5,7 @@ import { stageRanges } from './timeline'
 import { V, plus, axis, normal, rot } from './basis'
 import { mechanismGeometry } from './mechanism'
 import { spatialGeometry } from './spatial'
+import { drape } from './drape'
 export { V, plus, axis, normal, rot } from './basis'
 export interface Rail {
   left: Vector3
@@ -32,30 +33,19 @@ export function ropeSlack(join: Join, frame: Frame) {
 /** Illustrative hanging rope, in metres. Match the sampled arc length, not a fixed sag or animation. */
 export function hangingRope(path: Vector3[], extra: number) {
   if (!(extra > 0) || path.length < 2) return path
-  const weights = path.slice(1).map((q, i) => {
-    const d = q.clone().sub(path[i])
-    return 0.15 * d.length() + Math.abs(d.x)
-  })
-  const total = weights.reduce((a, b) => a + b, 0)
   const points = [path[0]]
-  path.slice(1).forEach((q, i) => {
-    const p = path[i],
-      d = q.clone().sub(p),
-      length = d.length()
-    const add = total ? (extra * weights[i]) / total : extra / (path.length - 1)
+  drape(path, extra).forEach(({ p, q, length, add, down, depth }) => {
     if (add === 0) {
       points.push(q)
       return
     }
-    // Offset steep spans slightly sideways so the fold remains legible from the front.
-    const down = V(length ? Math.sign(d.y) * 0.3 * (d.y / length) ** 2 : 0, -1, 0.2).normalize()
     const n = 28
     const point = (j: number, h: number) => {
       const t = j / n
       return plus(p.clone().lerp(q, t), down, 4 * t * (1 - t) * h)
     }
     let lo = 0,
-      hi = length + add
+      hi = depth
     for (let it = 0; it < 33; it++) {
       const h = (lo + hi) / 2
       let sum = 0,

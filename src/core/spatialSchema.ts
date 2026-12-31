@@ -1,5 +1,6 @@
 import type { Body, Scene, XYZ, Probe } from './types'
 import { guard } from './modBase.ts'
+import { convexShape, staticMesh } from './meshShape.ts'
 
 const scalar = (x: unknown, name: string, min = -1e5, max = 1e5) => {
   guard(
@@ -23,6 +24,7 @@ export function moments(b: Body): XYZ {
   if (b.principal) return b.principal
   const m = b.mass!,
     r = b.radius!
+  guard(b.solid !== 'polyhedron', '凸多面体须给出沿局部主轴的质心主惯量 principal。')
   if (b.solid === 'box') {
     const [x, y, z] = b.size!.map((x) => x * x)
     return [((y + z) * m) / 12, ((x + z) * m) / 12, ((x + y) * m) / 12]
@@ -36,6 +38,7 @@ export function moments(b: Body): XYZ {
 }
 export function probes(b: Body): Probe[] {
   if (b.probes) return b.probes
+  if (b.solid === 'polyhedron') return b.vertices!.map((local) => ({ local, radius: 0 }))
   if (b.solid === 'cylinder')
     return [-1, 1].map((sign) => ({ local: [0, (sign * b.height!) / 2, 0], radius: 0 }))
   if (b.solid === 'sphere') return [{ local: [0, 0, 0], radius: b.radius! }]
@@ -74,7 +77,10 @@ export function validateSpatial(s: Scene) {
   }
   for (const b of bodies) {
     reserve(b.id)
-    guard(['sphere', 'box', 'cylinder'].includes(b.solid ?? ''), b.id + ' 请选择球体、长方体或圆柱。')
+    guard(
+      ['sphere', 'box', 'cylinder', 'polyhedron'].includes(b.solid ?? ''),
+      b.id + ' 请选择球体、长方体、圆柱或凸多面体。',
+    )
     scalar(b.mass, b.id + ' 质量', 1e-6, 1e5)
     vector(b.center, b.id + ' 质心位置（m）')
     vector(b.linear, b.id + ' 初速度（m/s）')
@@ -85,7 +91,12 @@ export function validateSpatial(s: Scene) {
       vector(b.quaternion, '姿态四元数 [x,y,z,w]', 4)
       guard(Math.abs(Math.hypot(...b.quaternion) - 1) < 1e-6, '请给单位四元数，分量依次为 x、y、z、w。')
     }
-    if (b.solid === 'box') {
+    if (b.solid !== 'polyhedron')
+      guard(b.vertices === undefined && b.triangles === undefined, '仅凸多面体刚体可指定顶点和三角面。')
+    if (b.solid === 'polyhedron') {
+      guard(b.size === undefined && b.radius === undefined, '凸多面体的尺寸由顶点给定。')
+      convexShape(b)
+    } else if (b.solid === 'box') {
       vector(b.size, '长方体边长')
       guard(
         b.size!.every((x) => x > 1e-5) && b.radius === undefined,
@@ -119,11 +130,29 @@ export function validateSpatial(s: Scene) {
       )
     }
   }
-  guard(Array.isArray(surfaces) && surfaces.length <= 16, '请用 surfaces 数组指定至多 16 个静止曲面。')
+  guard(Array.isArray(surfaces) && surfaces.length <= 16, '请用 surfaces 数组指定至多 16 个曲面。')
   for (const r of surfaces) {
-    fields(r, 'id kind origin axis radius majorRadius inside')
+    fields(r, 'id kind origin axis radius majorRadius inside vertices triangles body thickness')
     reserve(r.id)
     vector(r.origin, r.id + ' 基准点')
+    if (r.thickness !== undefined) {
+      guard(r.kind === 'mesh' && r.body !== undefined, '板厚仅用于附着在刚体上的三角网格。')
+      scalar(r.thickness, '网格板厚（m）', 1e-5, 100)
+    }
+    if (r.kind === 'mesh') {
+      if (r.body !== undefined) {
+        guard(typeof r.body === 'string', '网格载体 body 应为刚体名称。')
+        body(r.body)
+      }
+      guard(
+        [r.axis, r.radius, r.majorRadius, r.inside].every((x) => x === undefined),
+        '双面三角网格使用顶点与三角面，请移除曲面轴、半径或 inside。',
+      )
+      staticMesh(r)
+      continue
+    }
+    guard(r.body === undefined, '仅三角网格可以附着于刚体，请移除 body。')
+    guard(r.vertices === undefined && r.triangles === undefined, '仅三角网格可指定曲面顶点和三角面。')
     guard(
       ['plane', 'cylinder', 'sphere', 'paraboloid', 'torus'].includes(r.kind),
       '目前支持平面、圆柱面、球面、环面及旋转抛物面。',
@@ -147,8 +176,9 @@ export function validateSpatial(s: Scene) {
   const seen = new Set<string>()
   let count = 0
   for (const p of pairs) {
-    fields(p, 'a b mu muStatic restitution')
-    const a = body(p.a),
+    fields(p, 'a b mu muStatic restitution rollingResistance material')
+    const panel = surfaces.find((r) => r.id === p.a && r.thickness !== undefined)
+    const a = body(panel?.body ?? p.a),
       s = surfaces.find((r) => r.id === p.b)
     guard(p.a !== p.b, '不能对自己设置接触。')
     const key = JSON.stringify([p.a, p.b].sort())
@@ -157,9 +187,29 @@ export function validateSpatial(s: Scene) {
     scalar(p.restitution, '恢复系数', 0, 1)
     scalar(p.mu, '动摩擦因数', 0, 5)
     if (p.muStatic !== undefined) scalar(p.muStatic, '最大静摩擦因数', p.mu, 5)
+    guard(s?.thickness === undefined, '带板厚的网格请作为第一接触对象 a，第二对象 b 请选零厚度网格。')
+    if (panel) {
+      guard(s?.kind === 'mesh', '有板厚的随动网格须与另一张零厚度网格配对。')
+      guard(s.body !== a.id, '两个网格不能共用同一载体。')
+      guard(p.material === undefined, '双网格接触暂不支持材料压缩。')
+      count++
+      continue
+    }
     const A = probes(a)
     if (s) {
-      guard(!solidTarget(a) || s.kind === 'plane', '圆柱、长方体与非平面曲面接触需指定局部探针 probes。')
+      if (s.kind === 'mesh') {
+        guard(s.body !== p.a, '网格不能与自身载体设置接触。')
+        guard(
+          solidTarget(a) ? a.solid !== 'cylinder' : A.every((p) => p.radius > 0),
+          '三角网格支持球与凸多面体，其他局部接触须给半径为正的探针 probes。',
+        )
+        count += solidTarget(a) ? 1 : A.length
+        continue
+      }
+      guard(
+        !solidTarget(a) || s.kind === 'plane',
+        '圆柱、长方体与凸多面体和非平面曲面接触需指定局部探针 probes。',
+      )
       if (s.inside || s.kind === 'paraboloid')
         guard(
           A.every((x) => x.radius < s.radius!),
@@ -174,6 +224,14 @@ export function validateSpatial(s: Scene) {
     } else {
       const b = body(p.b),
         B = probes(b)
+      if (solidTarget(a) && solidTarget(b)) {
+        guard(
+          a.solid !== 'cylinder' && b.solid !== 'cylinder',
+          '圆柱与其他非球形物体接触时，请给至少一方指定半径为正的局部探针 probes。',
+        )
+        count++
+        continue
+      }
       if (solidTarget(a) || solidTarget(b)) {
         const tips = solidTarget(a) ? B : A
         guard(

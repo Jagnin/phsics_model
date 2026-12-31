@@ -2,12 +2,15 @@ import { Vector3 as V, Quaternion } from 'three'
 import { guard } from './modBase'
 import type { XYZ, Body, Scene, Surface, Probe, Pair3 } from './types'
 import { moments, probes, solidTarget } from './spatialSchema'
+import { convexShape, staticMesh, panelMesh, polyDistance, polygonDistance, type Hull } from './meshShape'
+import { groupSites, meshContact, type ContactGroup } from './meshContact'
+export { geometryCCD } from './meshContact'
 
 export const vec = (p?: XYZ) => (p ? new V(...p) : new V())
 export const xyz = (v: V): XYZ => [v.x, v.y, v.z]
 export const cross = (u: V, v: V) => new V().crossVectors(u, v)
 export type Rigid = { p: V; v: V; q: Quaternion; L: V }
-export type Phase3 = { b: Rigid[]; work: number; heat: number }
+export type Phase3 = { b: Rigid[]; work: number; heat: number; qr?: number; qd?: number }
 export function inertiaProduct(I: V, q: Quaternion, x: V, inverse = false) {
   const v = x.clone().applyQuaternion(q.clone().conjugate())
   return (inverse ? v.divide(I) : v.multiply(I)).applyQuaternion(q)
@@ -25,16 +28,44 @@ export type PairSite = {
   pb?: Probe
   surface?: Surface
   rim?: number
-  target?: { body: Body; reverse: boolean }
+  target?: { body: Body; reverse: boolean; hull?: Hull }
+  ccd?: boolean
+  group?: ContactGroup
+  slot?: number
 }
 export function makeSites(s: Scene) {
   const out: PairSite[] = []
   s.pairs?.forEach((pair, index) => {
-    const i = s.bodies.findIndex((b) => b.id === pair.a),
+    const panel = s.surfaces?.find((r) => r.id === pair.a && r.thickness !== undefined)
+    const i = s.bodies.findIndex((b) => b.id === (panel?.body ?? pair.a)),
       j = s.bodies.findIndex((b) => b.id === pair.b)
+    const A = s.bodies[i],
+      B = s.bodies[j],
+      surface = j < 0 ? s.surfaces!.find((r) => r.id === pair.b) : undefined
+    if (surface?.kind === 'mesh' || (B && solidTarget(A) && solidTarget(B))) {
+      const mesh = surface ? staticMesh(surface) : undefined
+      const hull = !panel && solidTarget(A) ? convexShape(A) : undefined
+      const other = B ? convexShape(B) : undefined
+      const ends: Probe[] = hull || panel ? [{ local: [0, 0, 0], radius: 0 }] : probes(A)
+      const carrier = surface?.body ? s.bodies.findIndex((b) => b.id === surface.body) : j
+      if (surface?.body !== undefined)
+        guard(carrier >= 0 && carrier !== i, '请给网格指定有效且不同于接触物体的载体。')
+      for (const pa of ends)
+        out.push(
+          ...groupSites(
+            { index, pair, i, j: carrier, pa, surface },
+            hull,
+            mesh,
+            other,
+            panel ? panelMesh(panel) : undefined,
+          ),
+        )
+      return
+    }
     if (j >= 0 && (solidTarget(s.bodies[i]) || solidTarget(s.bodies[j]))) {
       const reverse = solidTarget(s.bodies[i])
-      const target = { body: s.bodies[reverse ? i : j], reverse }
+      const body = s.bodies[reverse ? i : j]
+      const target = { body, reverse, hull: body.solid === 'polyhedron' ? convexShape(body) : undefined }
       for (const pa of probes(s.bodies[reverse ? j : i])) out.push({ index, pair, i, j, pa, target })
       return
     }
@@ -61,8 +92,13 @@ function radial(d: V, v: V, sign: number, R: number) {
   return { gap: sign * (l - R), n: u.multiplyScalar(sign), nd }
 }
 /** Signed distance and time derivative of its unit gradient. The surface normal
- * points into the allowed region. For a sphere probe the centre is offset by r. */
+ * points into the allowed region. For a sphere probe the centre is offset by r.
+ * For an attached mesh p and v are in the mesh carrier's coordinates. */
 export function surfaceDistance(s: Surface, p: V, v: V) {
+  if (s.kind === 'mesh') {
+    const hits = staticMesh(s).parts.map((h) => polygonDistance(h, h.faces[0], p, v))
+    return hits.reduce((a, b) => (a.gap < b.gap ? a : b))
+  }
   const d = p.clone().sub(vec(s.origin)),
     a = vec(s.axis).normalize()
   const sign = s.inside ? -1 : 1,
@@ -169,11 +205,13 @@ function movingSolid(site: PairSite, z: Phase3, w: V[]) {
     pd = A.v.clone().add(caRate).sub(B.v)
   const local = B.q.clone().conjugate(),
     rel = pd.clone().sub(cross(w[b], p))
+  const lp = p.clone().applyQuaternion(local),
+    lv = rel.clone().applyQuaternion(local)
   const {
     gap: distance,
     n,
     nd,
-  } = finiteDistance(body, p.clone().applyQuaternion(local), rel.clone().applyQuaternion(local))
+  } = site.target!.hull ? polyDistance(site.target!.hull, lp, lv) : finiteDistance(body, lp, lv)
   n.applyQuaternion(B.q)
   nd.applyQuaternion(B.q).add(cross(w[b], n))
   const ra = ca.addScaledVector(n, -pa.radius),
@@ -181,7 +219,7 @@ function movingSolid(site: PairSite, z: Phase3, w: V[]) {
   const rbRate = pd.addScaledVector(nd, -distance).addScaledVector(n, -n.dot(rel))
   const u = A.v.clone().add(cross(w[a], ra)).sub(B.v).sub(cross(w[b], rb))
   const bias = cross(w[a], caRate.addScaledVector(nd, -pa.radius)).sub(cross(w[b], rbRate))
-  const point = A.p.clone().add(ra)
+  const point = reverse ? B.p.clone().add(rb) : A.p.clone().add(ra)
   if (reverse) {
     n.negate()
     nd.negate()
@@ -206,6 +244,10 @@ function movingSolid(site: PairSite, z: Phase3, w: V[]) {
   }
 }
 export function geometry3(site: PairSite, z: Phase3, w: V[]) {
+  if (site.group) {
+    const c = meshContact(site, z, w)
+    return { ...site, ...c, axes: tangentAxes(c.n) }
+  }
   if (site.target) return movingSolid(site, z, w)
   const { i, j, pa, pb, surface } = site
   const A = z.b[i],

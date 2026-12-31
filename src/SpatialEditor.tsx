@@ -6,6 +6,10 @@ import {
   CircleDot,
   Cuboid,
   Cylinder,
+  Diamond,
+  GitBranch,
+  Route,
+  Waves,
   Layers3,
   Link2,
   Pencil,
@@ -16,6 +20,9 @@ import {
 } from 'lucide-react'
 import type { Actuation, Body, Pair3, Scene, Surface, XYZ } from './core/types'
 import { validate } from './core/validate'
+import { vector, numberField, text, readVector, idField } from './SpatialFields'
+import { MeshEditor, meshData } from './SpatialMeshEditor'
+import { LinkForm, setLink, jointTypes } from './SpatialLinks'
 import './spatialEditor.css'
 
 const zero: XYZ = [0, 0, 0],
@@ -35,86 +42,32 @@ export function spatialStart(question: string): Scene {
   }
 }
 
-const solidNames = { sphere: '实心球', box: '长方体', cylinder: '圆柱体' }
+const solidNames = { sphere: '实心球', box: '长方体', cylinder: '圆柱体', polyhedron: '凸多面体' }
 const surfaceNames = {
   plane: '平面',
   sphere: '球面',
   cylinder: '圆柱面',
   paraboloid: '旋转抛物面',
   torus: '环面',
+  mesh: '三角网格',
 }
 const panels = [
   ['bodies', '物体', Box],
   ['surfaces', '曲面', Layers3],
   ['pairs', '接触对', Link2],
+  ['springs', '弹簧', Waves],
+  ['ropes', '绳路', Route],
+  ['joints', '关节', GitBranch],
   ['actuations', '定时作用', Timer],
   ['settings', '观察设置', SlidersHorizontal],
 ] as const
 type Tab = (typeof panels)[number][0]
 type Props = { json: string; update: (data: string) => void; onEditing: (active: boolean) => void }
-function numberField(name: string, label: string, value?: number, optional = false) {
-  return (
-    <label>
-      {label}
-      <input
-        type="number"
-        step="any"
-        required={!optional}
-        name={name}
-        defaultValue={value}
-        placeholder={optional ? '同动摩擦' : ''}
-      />
-    </label>
-  )
-}
-function vector(name: string, label: string, unit: string, value: XYZ = zero) {
-  return (
-    <fieldset className="space-vector">
-      <legend>
-        {label}
-        {unit && ' (' + unit + ')'}
-      </legend>
-      {value.map((v, i) => (
-        <label key={i}>
-          <span>{'XYZ'[i]}</span>
-          <input
-            type="number"
-            step="any"
-            aria-label={label + ' ' + 'XYZ'[i]}
-            name={name + i}
-            required
-            defaultValue={v}
-          />
-        </label>
-      ))}
-    </fieldset>
-  )
-}
-function readVector(form: FormData, key: string): XYZ {
-  return [Number(form.get(key + '0')), Number(form.get(key + '1')), Number(form.get(key + '2'))]
-}
-function text(form: FormData, key: string) {
-  return String(form.get(key) ?? '').trim()
-}
-function idField(s: Scene, old: string | undefined, kind: '物体' | '曲面' | '作用') {
-  const used = new Set(
-    [...s.bodies, ...(s.surfaces ?? []), ...(s.actuations ?? []), ...(s.springs ?? [])].map((i) => i.id),
-  )
-  const suggestion = Array.from({ length: 100 }, (_, i) =>
-    kind === '物体' && i < 26 ? String.fromCharCode(65 + i) : kind + (i + 1),
-  ).find((n) => !used.has(n))
-  return (
-    <label>
-      {kind}名称
-      <input name="id" required maxLength={20} defaultValue={old ?? suggestion} />
-    </label>
-  )
-}
 function references(s: Scene, from?: string, to?: string) {
   if (!from || to === from) return
   function change(id: string) {
     if (id !== from) return id
-    if (!to) throw Error(from + ' 正在使用，请先移除引用它的接触对、定时作用或弹簧。')
+    if (!to) throw Error(from + ' 正在使用，请先解除相关网格、接触对、定时作用、弹簧、关节或绳路的引用。')
     return to
   }
   for (const p of s.pairs ?? []) {
@@ -122,7 +75,9 @@ function references(s: Scene, from?: string, to?: string) {
     p.b = change(p.b)
   }
   for (const a of s.actuations ?? []) a.body = change(a.body)
-  for (const k of s.springs ?? []) {
+  for (const v of s.surfaces ?? []) if (v.body) v.body = change(v.body)
+  for (const r of s.ropes ?? []) for (const p of r.points) if (p.body) p.body = change(p.body)
+  for (const k of [...(s.springs ?? []), ...(s.joints ?? [])]) {
     k.a = change(k.a)
     if (k.b) k.b = change(k.b)
   }
@@ -131,6 +86,8 @@ function references(s: Scene, from?: string, to?: string) {
 function BodyForm({ s, index }: { s: Scene; index: number }) {
   const b = s.bodies[index]
   const [shape, choose] = useState(b?.solid ?? 'sphere')
+  const [measured, setMeasured] = useState(Boolean(b?.principal && b.solid !== 'polyhedron'))
+  const meshes = b ? s.surfaces?.filter((v) => v.body === b.id).map((v) => v.id) : undefined
   const [orientation, orient] = useState<'axis' | 'preset'>(b?.quaternion ? 'preset' : 'axis')
   return (
     <>
@@ -151,15 +108,34 @@ function BodyForm({ s, index }: { s: Scene; index: number }) {
           </select>
         </label>
         {numberField('mass', '质量 (kg)', b?.mass ?? 1)}
-        {shape !== 'box' && numberField('radius', '半径 (m)', b?.radius ?? 0.25)}
+        {(shape === 'sphere' || shape === 'cylinder') && numberField('radius', '半径 (m)', b?.radius ?? 0.25)}
         {shape === 'cylinder' && numberField('height', '轴向高度 (m)', b?.height ?? 0.5)}
       </div>
       {shape === 'box' && vector('size', '完整边长 · 局部轴', 'm', b?.size ?? [0.5, 0.5, 0.5])}
+      {shape === 'polyhedron' && <MeshEditor record={b} convex />}
       {shape === 'cylinder' && (
         <p>圆柱轴沿局部 Y。绕 X 轴转 90° 即可侧放，平面接触自动计算两端轮缘。平端着地请用 JSON 指定探针。</p>
       )}
-      {(b?.probes || b?.principal) && (
-        <p>原有探针或自定主惯量将保留。改变形状前请在 JSON 中核对并更新这些条件。</p>
+      {b?.probes && <p>原有探针将保留。改变形状前请在 JSON 中核对并更新探针坐标。</p>}
+      {!!meshes?.length && (
+        <p>
+          搭载网格 {meshes.join('、')}
+          。默认网格不计质量。若其质量不可忽略，请输入整个组合体的总质量、质心位置和实测主惯量。
+        </p>
+      )}
+      {shape !== 'polyhedron' && (
+        <div className="space-action">
+          <label>
+            <input type="checkbox" checked={measured} onChange={(e) => setMeasured(e.target.checked)} />
+            指定实测主惯量
+          </label>
+          {measured && (
+            <>
+              {vector('principal', '质心主惯量', 'kg·m²', b?.principal)}
+              <p>沿局部主轴给出绕质心的三个正惯量。取消勾选后按均匀密度和当前尺寸重新计算。</p>
+            </>
+          )}
+        </div>
       )}
       {vector('center', '质心位置', 'm', b?.center ?? [index, 0.25, 0])}
       {vector('linear', '初速度', 'm/s', b?.linear)}
@@ -192,8 +168,7 @@ function BodyForm({ s, index }: { s: Scene; index: number }) {
 function setBody(s: Scene, i: number, d: FormData) {
   const old = s.bodies[i]
   const solid = text(d, 'solid') as Body['solid']
-  if (old && (old.probes || old.principal) && old.solid !== solid)
-    throw Error('此物体有自定惯量或接触探针，请先用 JSON 检查形状和局部坐标。')
+  if (old?.probes && old.solid !== solid) throw Error('此物体有接触探针，请先用 JSON 检查形状和局部坐标。')
   const b: Body = {
     ...old,
     id: text(d, 'id'),
@@ -207,8 +182,14 @@ function setBody(s: Scene, i: number, d: FormData) {
   delete b.size
   delete b.radius
   delete b.height
+  delete b.vertices
+  delete b.triangles
+  if (d.has('principal0')) b.principal = readVector(d, 'principal')
+  else delete b.principal
   if (solid === 'box') b.size = readVector(d, 'size')
-  else b.radius = Number(d.get('radius'))
+  else if (solid === 'polyhedron') {
+    Object.assign(b, meshData(d))
+  } else b.radius = Number(d.get('radius'))
   if (solid === 'cylinder') b.height = Number(d.get('height'))
   if (d.has('axisAngle')) {
     const angle = (Number(d.get('rotation')) * Math.PI) / 360,
@@ -231,12 +212,15 @@ function setBody(s: Scene, i: number, d: FormData) {
 function SurfaceForm({ s, index }: { s: Scene; index: number }) {
   const v = s.surfaces?.[index]
   const [kind, choose] = useState(v?.kind ?? 'plane')
+  const [carrier, attach] = useState(v?.body ?? '')
+  const [thickness, setThickness] = useState(String(v?.thickness ?? ''))
   const names = {
     plane: '面内一点',
     sphere: '球面中心',
     cylinder: '轴上一点',
     paraboloid: '顶点位置',
     torus: '环面中心',
+    mesh: carrier ? '相对载体质心的局部原点' : '网格原点',
   }
   return (
     <>
@@ -259,6 +243,7 @@ function SurfaceForm({ s, index }: { s: Scene; index: number }) {
           </>
         ) : (
           kind !== 'plane' &&
+          kind !== 'mesh' &&
           numberField('radius', kind === 'paraboloid' ? '曲率参数 R (m)' : '曲面半径 (m)', v?.radius ?? 2)
         )}
         {(kind === 'sphere' || kind === 'cylinder' || kind === 'torus') && (
@@ -270,9 +255,59 @@ function SurfaceForm({ s, index }: { s: Scene; index: number }) {
             </select>
           </label>
         )}
+        {kind === 'mesh' && (
+          <label>
+            网格载体
+            <select name="carrier" value={carrier} onChange={(e) => attach(e.target.value)}>
+              <option value="">固定在世界中</option>
+              {s.bodies.map((b) => (
+                <option value={b.id} key={b.id}>
+                  跟随 {b.id}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {kind === 'mesh' && carrier && (
+          <label>
+            网格板厚 (m)
+            <input
+              name="thickness"
+              type="number"
+              step="any"
+              value={thickness}
+              onChange={(e) => setThickness(e.target.value)}
+              placeholder="留空为零厚度"
+            />
+          </label>
+        )}
       </div>
+      {kind === 'mesh' && carrier && (
+        <p>
+          网格随 {carrier}{' '}
+          一起运动和转动。原点偏移和顶点都沿载体局部轴量取。默认网格不计质量。若网格有显著质量，请在「物体」中输入整个组合体的总质量、质心与实测主惯量。载体不能与自身的网格配对。
+        </p>
+      )}
+      {kind === 'mesh' && carrier !== (v?.body ?? '') && (
+        <p>切换载体时保留原点和顶点的数值，请按新坐标系核对位置。</p>
+      )}
+      {kind === 'mesh' &&
+        (carrier ? (
+          <p>
+            仅与另一张网格碰撞时，给第一张随动网格填板厚，范围为 0.00001 至 100
+            m。每片沿法向两侧各增加半个板厚。第二张网格留空，使用双面零厚度。
+          </p>
+        ) : (
+          <p>
+            {thickness
+              ? '解除载体后，保存时会同时移除板厚。'
+              : '固定网格为双面零厚度。选择载体后可以设置板厚。'}
+          </p>
+        ))}
+      {kind === 'mesh' && <MeshEditor record={v} />}
       {vector('origin', names[kind], 'm', v?.origin)}
       {kind !== 'sphere' &&
+        kind !== 'mesh' &&
         vector(
           'axis',
           kind === 'plane'
@@ -286,13 +321,17 @@ function SurfaceForm({ s, index }: { s: Scene; index: number }) {
           v?.axis ?? up,
         )}
       <p>
-        {kind === 'plane'
-          ? '正法向指向允许物体运动的一侧。'
-          : kind === 'paraboloid'
-            ? '允许在碗内运动。轴向高度 = 径向距离² / (2R)。'
-            : kind === 'torus'
-              ? '大圆半径 R 是环心到管中心线的距离，须大于小管半径 r。内侧指环形管道内部，外侧含中央通孔。'
-              : '内侧用于容器，外侧用于障碍物。'}
+        {kind === 'mesh'
+          ? carrier && thickness
+            ? '在「接触物体」中选这张有厚度的网格，接触对象选另一张零厚度网格。'
+            : '球、长方体和凸多面体可直接与零厚度网格接触。'
+          : kind === 'plane'
+            ? '正法向指向允许物体运动的一侧。'
+            : kind === 'paraboloid'
+              ? '允许在碗内运动。轴向高度 = 径向距离² / (2R)。'
+              : kind === 'torus'
+                ? '大圆半径 R 是环心到管中心线的距离，须大于小管半径 r。内侧指环形管道内部，外侧含中央通孔。'
+                : '内侧用于容器，外侧用于障碍物。'}
         添加后请在「接触对」中指定作用物体。
       </p>
     </>
@@ -302,13 +341,26 @@ function setSurface(s: Scene, i: number, d: FormData) {
   const kind = text(d, 'kind') as Surface['kind']
   const v: Surface = { id: text(d, 'id'), kind, origin: readVector(d, 'origin') }
   references(s, s.surfaces?.[i]?.id, v.id)
-  if (kind !== 'plane') v.radius = Number(d.get('radius'))
+  if (kind === 'mesh') {
+    Object.assign(v, meshData(d))
+    const carrier = text(d, 'carrier')
+    if (carrier) {
+      if (s.pairs?.some((p) => p.a === carrier && p.b === v.id))
+        throw Error('载体不能与自身网格接触，请先移除这对接触或更换载体。')
+      v.body = carrier
+      if (text(d, 'thickness')) {
+        const t = Number(d.get('thickness'))
+        if (!(t >= 1e-5 && t <= 100)) throw Error('网格板厚需在 0.00001 至 100 m 之间。零厚度请留空。')
+        v.thickness = t
+      }
+    }
+  } else if (kind !== 'plane') v.radius = Number(d.get('radius'))
   if (kind === 'torus') {
     v.majorRadius = Number(d.get('majorRadius'))
     if (!(v.majorRadius > v.radius! && v.radius! > 0))
       throw Error('环面的大圆半径须大于小管半径，且两者均须为正数。')
   }
-  if (kind !== 'sphere') {
+  if (kind !== 'sphere' && kind !== 'mesh') {
     const a = readVector(d, 'axis'),
       length = Math.hypot(...a)
     if (!length) throw Error('请给出非零的方向向量。')
@@ -316,12 +368,34 @@ function setSurface(s: Scene, i: number, d: FormData) {
   }
   if (d.has('boundary')) v.inside = d.get('boundary') === 'in'
   ;(s.surfaces ??= [])[i] = v
+  for (const p of s.pairs ?? []) {
+    if (p.a !== v.id && p.b !== v.id) continue
+    if (p.a === v.id && v.thickness === undefined)
+      throw Error('这张网格已作为碰撞的第一方，请保留载体和板厚，或先移除接触对。')
+    if (p.b === v.id && v.thickness !== undefined)
+      throw Error('有板厚的网格不能作为第二方，请先移除原接触对。')
+    if (!partners(s, p.a).some((q) => q.id === p.b))
+      throw Error('网格碰撞的第二方要用零厚度网格，两张网格不能属于同一载体。')
+  }
 }
 
+function plates(s: Scene) {
+  return (s.surfaces ?? []).filter((v) => v.kind === 'mesh' && v.thickness !== undefined)
+}
+function partners(s: Scene, a: string) {
+  const plate = plates(s).find((v) => v.id === a)
+  const surfaces = (s.surfaces ?? []).filter((v) => v.thickness === undefined)
+  if (plate) return surfaces.filter((v) => v.kind === 'mesh' && v.body !== plate.body)
+  return [...surfaces.filter((v) => v.body !== a), ...s.bodies.filter((b) => b.id !== a)]
+}
 function PairForm({ s, index }: { s: Scene; index: number }) {
   const p = s.pairs?.[index]
   const [a, first] = useState(p?.a ?? s.bodies[0].id)
-  const options = [...(s.surfaces ?? []), ...s.bodies].filter((v) => v.id !== a)
+  const [choice, select] = useState<'rigid' | 'linear' | 'hertz'>(p?.material?.law ?? 'rigid')
+  const sheets = plates(s)
+  const plate = sheets.find((v) => v.id === a)
+  const law = plate ? 'rigid' : choice
+  const options = partners(s, a)
   return (
     <>
       <div className="space-fields">
@@ -331,27 +405,80 @@ function PairForm({ s, index }: { s: Scene; index: number }) {
             {s.bodies.map((b) => (
               <option key={b.id}>{b.id}</option>
             ))}
+            {sheets.map((v) => (
+              <option value={v.id} key={v.id}>
+                {v.id} · 板厚 {v.thickness} m
+              </option>
+            ))}
           </select>
         </label>
         <label>
           接触对象
           <select name="b" key={a} defaultValue={p?.b} required>
+            {!options.length && <option value="">请先添加零厚度网格</option>}
             {options.map((b) => (
               <option key={b.id} value={b.id}>
-                {b.id} · {'solid' in b ? '物体' : '曲面'}
+                {b.id} · {'solid' in b ? '物体' : 'body' in b && b.body ? '跟随 ' + b.body : '曲面'}
               </option>
             ))}
           </select>
         </label>
-        {numberField('mu', '动摩擦因数', p?.mu ?? 0.2)}
-        {numberField('muStatic', '静摩擦因数', p?.muStatic, true)}
-        {numberField('restitution', '恢复系数', p?.restitution ?? 0)}
       </div>
-      <p>动摩擦因数同时用于冲击。静摩擦因数不得小于动摩擦因数。恢复系数范围为 0 到 1。</p>
-      <p>
-        实心球可直接与球、长方体、有限圆柱或固定曲面接触。对平面，长方体使用八个顶点，侧放圆柱使用两端轮缘最低点。圆柱端面着地、非球形刚体相互接触或贴合固定曲面时请在
-        JSON 中配置局部探针。
-      </p>
+      {plate && (
+        <p>
+          {plate.id} 的接触力和力矩传给 {plate.body}
+          。第二方须为固定或跟随其他物体的零厚度网格。网格之间仅支持刚性碰撞。
+        </p>
+      )}
+      <label>
+        法向接触模型
+        <select
+          name="law"
+          value={law}
+          disabled={!!plate}
+          onChange={(e) => select(e.target.value as typeof law)}
+        >
+          <option value="rigid">刚性碰撞</option>
+          <option value="linear">材料压缩 · 线性</option>
+          <option value="hertz">材料压缩 · 赫兹</option>
+        </select>
+      </label>
+      <div className="space-fields">
+        {numberField('mu', '动摩擦因数', p?.mu ?? 0.2)}
+        {law === 'rigid' ? (
+          <>
+            {numberField('muStatic', '静摩擦因数', p?.muStatic, true)}
+            {numberField('restitution', '恢复系数', p?.restitution ?? 0)}
+            {numberField('rollingResistance', '滚阻力臂 (m)', p?.rollingResistance ?? 0)}
+          </>
+        ) : (
+          <>
+            {numberField(
+              'stiffness',
+              law === 'linear' ? '刚度 (N/m)' : '刚度 (N/m¹·⁵)',
+              p?.material?.stiffness ?? 10000,
+            )}
+            {numberField('damping', '阻尼系数 (s/m)', p?.material?.damping ?? 0.2)}
+            {numberField('maxCompression', '允许压缩上限 (m)', p?.material?.maxCompression ?? 0.05)}
+          </>
+        )}
+      </div>
+      {law === 'rigid' ? (
+        <p>
+          静摩擦因数不得小于动摩擦因数。恢复系数范围为 0 到 1。滚阻力矩大小按支持力乘力臂计算，1 mm 填 0.001。
+        </p>
+      ) : (
+        <p>
+          至少一方为球或球端。法向力为 kδ{law === 'linear' ? '' : '¹·⁵'}(1 +
+          cδ̇)，负值取零。材料模型只算切向滑动摩擦，恢复系数和滚阻置零，超过压缩上限会停止计算。
+        </p>
+      )}
+      {!plate && (
+        <p>
+          实心球可与刚体、固定曲面或零厚度随动网格接触。长方体和凸多面体可相互接触，也能直接放在平面和零厚度网格上。侧放圆柱对平面使用两端轮缘最低点，平端着地请在
+          JSON 中配置局部探针。
+        </p>
+      )}
     </>
   )
 }
@@ -363,6 +490,18 @@ function setPair(s: Scene, i: number, d: FormData) {
     restitution: Number(d.get('restitution')),
   }
   if (text(d, 'muStatic')) p.muStatic = Number(text(d, 'muStatic'))
+  const law = text(d, 'law')
+  if (!partners(s, p.a).some((v) => v.id === p.b))
+    throw Error('请核对接触双方。网格之间需要一张有板厚的随动网格和另一张零厚度网格。')
+  if (plates(s).some((v) => v.id === p.a) && law && law !== 'rigid') throw Error('网格之间不支持材料压缩。')
+  if (law === 'hertz' || law === 'linear')
+    p.material = {
+      law,
+      stiffness: Number(d.get('stiffness')),
+      damping: Number(d.get('damping')),
+      maxCompression: Number(d.get('maxCompression')),
+    }
+  else if (Number(d.get('rollingResistance'))) p.rollingResistance = Number(d.get('rollingResistance'))
   if (s.pairs?.some((v, j) => j !== i && ((p.a === v.a && p.b === v.b) || (p.b === v.a && p.a === v.b))))
     throw Error('这对接触已存在，请编辑原有条件。')
   ;(s.pairs ??= [])[i] = p
@@ -458,10 +597,43 @@ function Settings({ s }: { s: Scene }) {
       Jt: '切向冲量',
     }))
       choices.set(k + (i + 1), p.a + ' / ' + p.b + ' · ' + title)
+    if (p.material) choices.set('compression' + (i + 1), p.a + ' / ' + p.b + ' · 压缩量')
+    if (p.rollingResistance !== undefined)
+      choices.set('rollingM' + (i + 1), p.a + ' / ' + p.b + ' · 滚阻力矩')
   })
+  s.ropes?.forEach((r, i) => {
+    choices.set('tension' + (i + 1), r.id + ' · 绳张力')
+    choices.set('slack' + (i + 1), r.id + ' · 松弛量')
+    choices.set('ropeJ' + (i + 1), r.id + ' · 最近张力冲量')
+  })
+  if (s.ropes?.length) {
+    choices.set('at.tight1', '首次绷紧时刻')
+    choices.set('at.loose1', '首次卸载时刻')
+  }
+  s.springs?.forEach((k, i) => {
+    choices.set('T' + (i + 1), k.id + ' · 弹力')
+    choices.set('e' + (i + 1), k.id + ' · 形变量')
+  })
+  s.joints?.forEach((r, i) => {
+    choices.set('jointF' + (i + 1), r.id + ' · 约束力')
+    if (r.kind === 'hinge') choices.set('jointM' + (i + 1), r.id + ' · 约束力矩')
+  })
+  if (s.pairs?.some((p) => p.material)) {
+    choices.set('Uc', '材料势能')
+    choices.set('Qd', '材料耗散')
+    choices.set('at.compress1', '首次开始压缩时刻')
+    choices.set('at.peak1', '首次压缩峰值时刻')
+    choices.set('at.recover1', '首次材料分离时刻')
+    if (s.pairs?.filter((p) => p.material).length === 1)
+      choices.set('after.peak1.compression' + (s.pairs.findIndex((p) => p.material) + 1), '首次压缩峰值')
+  }
+  if (s.pairs?.some((p) => p.rollingResistance !== undefined)) {
+    choices.set('Qr', '滚阻耗散')
+    choices.set('at.stop1', '首次停止滚动时刻')
+  }
   if (s.pairs?.length) {
     choices.set('at.roll1', '首次纯滚动时刻')
-    choices.set('at.impact1', '首次碰撞时刻')
+    if (s.pairs?.some((p) => !p.material)) choices.set('at.impact1', '首次刚性碰撞时刻')
     choices.set('Q', '摩擦生热')
     choices.set('loss', '冲击损失')
   }
@@ -524,7 +696,7 @@ function remove(s: Scene, tab: Tab, i: number) {
   if (tab === 'settings') return
   if (tab === 'bodies' && s.bodies.length < 2) throw Error('空间模型至少保留一个物体。')
   if (tab === 'bodies' || tab === 'surfaces') references(s, s[tab]?.[i].id)
-  if ((tab === 'bodies' || tab === 'pairs') && s.targets?.length)
+  if (['bodies', 'pairs', 'ropes', 'joints', 'springs'].includes(tab) && s.targets?.length)
     throw Error('删除会改变所求量的编号，请先在观察设置中移除所求量。')
   s[tab]!.splice(i, 1)
 }
@@ -563,6 +735,7 @@ export function SpatialEditor({ json, update, onEditing }: Props) {
     const d = new FormData(e.currentTarget)
     change((scene) => {
       if (tab === 'settings') setSettings(scene, d)
+      else if (tab === 'springs' || tab === 'joints' || tab === 'ropes') setLink(scene, index!, d, tab)
       else
         ({ bodies: setBody, surfaces: setSurface, pairs: setPair, actuations: setAction })[tab](
           scene,
@@ -583,13 +756,16 @@ export function SpatialEditor({ json, update, onEditing }: Props) {
         ') m/s · 初角速度 (' +
         b.angular!.join(', ') +
         ') rad/s',
-      icon: { sphere: CircleDot, box: Cuboid, cylinder: Cylinder }[b.solid!],
+      icon: { sphere: CircleDot, box: Cuboid, cylinder: Cylinder, polyhedron: Diamond }[b.solid!],
     })),
     surfaces: (s.surfaces ?? []).map((v) => ({
       id: v.id,
-      label: surfaceNames[v.kind],
+      label:
+        surfaceNames[v.kind] +
+        (v.triangles ? ' · ' + v.triangles.length + ' 面' : '') +
+        (v.thickness ? ' · 板厚 ' + v.thickness + ' m' : ''),
       detail:
-        '参考点 (' +
+        (v.body ? '跟随 ' + v.body + ' · 局部原点 (' : '参考点 (') +
         v.origin.join(', ') +
         ') m' +
         (v.axis ? ' · 方向 (' + v.axis.join(', ') + ')' : '') +
@@ -603,8 +779,41 @@ export function SpatialEditor({ json, update, onEditing }: Props) {
     pairs: (s.pairs ?? []).map((p, i) => ({
       id: String(i + 1),
       label: p.a + ' / ' + p.b,
-      detail: 'μ = ' + p.mu + '　μₛ = ' + (p.muStatic ?? p.mu) + '　e = ' + p.restitution,
+      detail:
+        'μ = ' +
+        p.mu +
+        (p.material
+          ? ' · ' +
+            (p.material.law === 'linear' ? '线性' : '赫兹') +
+            '压缩 · k = ' +
+            p.material.stiffness +
+            ' · c = ' +
+            p.material.damping +
+            ' s/m'
+          : '　μₛ = ' +
+            (p.muStatic ?? p.mu) +
+            '　e = ' +
+            p.restitution +
+            (p.rollingResistance ? ' · 滚阻力臂 ' + p.rollingResistance + ' m' : '')),
       icon: Link2,
+    })),
+    ropes: (s.ropes ?? []).map((r) => ({
+      id: r.id,
+      label: '绳长 ' + r.length + ' m',
+      detail: r.points.map((p) => p.body ?? '固定点').join(' → '),
+      icon: Route,
+    })),
+    joints: (s.joints ?? []).map((j) => ({
+      id: j.id,
+      label: jointTypes[j.kind] + (j.length ? ' · ' + j.length + ' m' : ''),
+      detail: j.a + ' / ' + (j.b ?? '固定点'),
+      icon: GitBranch,
+    })),
+    springs: (s.springs ?? []).map((k) => ({
+      id: k.id,
+      label: k.a + ' / ' + (k.b ?? '固定点'),
+      detail: '劲度 ' + k.k + ' N/m · 原长 ' + k.rest + ' m',
+      icon: Waves,
     })),
     actuations: (s.actuations ?? []).map((a) => ({
       id: a.id,
@@ -617,7 +826,7 @@ export function SpatialEditor({ json, update, onEditing }: Props) {
     })),
     settings: [{ id: '', label: s.title, detail: s.question, icon: SlidersHorizontal }],
   }[tab]
-  const noPair = tab === 'pairs' && count('bodies') + count('surfaces') < 2
+  const noPair = tab === 'pairs' && !partners(s, s.bodies[0].id).length
   return (
     <section className="space-builder" aria-label="空间模型搭建">
       <header>
@@ -679,7 +888,7 @@ export function SpatialEditor({ json, update, onEditing }: Props) {
             </div>
           ))}
           {noPair ? (
-            <p>请先添加曲面或第二个物体。</p>
+            <p>请先添加固定曲面或第二个物体。载体不能与自身网格配对。有板厚的网格需要另一张零厚度网格。</p>
           ) : (
             tab !== 'settings' && (
               <button className="space-add" onClick={() => open(data.length)}>
@@ -692,6 +901,9 @@ export function SpatialEditor({ json, update, onEditing }: Props) {
             <p>世界坐标为 X、Y、Z，Y 轴向上。物体和曲面仅在「接触对」中配对后才会相互作用。</p>
           )}
           {tab === 'pairs' && !noPair && <p>只计算列表中的接触，未配对的物体可自由穿过彼此。</p>}
+          {tab === 'ropes' && <p>在同一根绳上依次设置 2 至 24 个固定点或随物体运动的连接点。</p>}
+          {tab === 'joints' && <p>球铰、铰链和定长连杆可连接两个物体，也可将一端固定在空间中。</p>}
+          {tab === 'springs' && <p>将弹簧连到另一个物体或固定点，设置原长与劲度系数。</p>}
         </div>
       ) : (
         <form key={tab + index} onSubmit={submit} onChange={() => warn('')} aria-label={'设置' + current}>
@@ -703,8 +915,10 @@ export function SpatialEditor({ json, update, onEditing }: Props) {
             <SurfaceForm s={s} index={index} />
           ) : tab === 'pairs' ? (
             <PairForm s={s} index={index} />
-          ) : (
+          ) : tab === 'actuations' ? (
             <ActionForm s={s} index={index} />
+          ) : (
+            <LinkForm tab={tab} s={s} index={index} />
           )}
           <footer>
             <button type="button" onClick={() => open()}>

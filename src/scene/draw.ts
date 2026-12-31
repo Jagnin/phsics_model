@@ -86,17 +86,23 @@ export function render(canvas: HTMLCanvasElement, g: Geometry, index: number, ca
   const unit = px * span
   const ox = w * 0.5 + (narrow ? 5 : 8),
     oy = h * (angled ? 0.559 : 0.53)
-  const project = (p: Vector3) => ({ x: ox + (p.dot(right) - right0) * px, y: oy - (p.dot(up) - up0) * px })
-  const line = (p: Point[], color: string, weight = 1, dash: number[] = []) => {
+  const projectInto = (p: Vector3, out: Point) => {
+    out.x = ox + (p.dot(right) - right0) * px
+    out.y = oy - (p.dot(up) - up0) * px
+    return out
+  }
+  const project = (p: Vector3) => projectInto(p, { x: 0, y: 0 })
+  const solid: number[] = []
+  const line = (p: Point[], color: string, weight = 1, dash: number[] = solid) => {
     if (!p.length) return
     c.beginPath()
     c.moveTo(p[0].x, p[0].y)
     for (let i = 1; i < p.length; i++) c.lineTo(p[i].x, p[i].y)
     c.strokeStyle = color
     c.lineWidth = weight
-    c.setLineDash(dash)
+    if (dash.length) c.setLineDash(dash)
     c.stroke()
-    c.setLineDash([])
+    if (dash.length) c.setLineDash(solid)
   }
   function poly(ps: Point[], fill: string | CanvasGradient, edge?: string, width = 1) {
     c.beginPath()
@@ -493,6 +499,7 @@ export function render(canvas: HTMLCanvasElement, g: Geometry, index: number, ca
         px,
         view,
         project,
+        projectInto,
         colors,
         line,
         disk,
@@ -586,7 +593,7 @@ export function render(canvas: HTMLCanvasElement, g: Geometry, index: number, ca
     else block(i, pos)
   }
   if (space) {
-    space.springEnds()
+    space.fastenings()
     const active = space.arrows.filter(
       (a) => layers[a.category === 'impulse' || a.category === 'moment' ? 'force' : a.category],
     )
@@ -692,11 +699,17 @@ export function render(canvas: HTMLCanvasElement, g: Geometry, index: number, ca
   canvas.dataset.frame = String(index)
   canvas.dataset.t = String(frame.t)
   canvas.dataset.phase = String(g.phaseOf[index])
-  canvas.dataset.links = String(space?.springs.length ?? apparatus?.rig.count ?? joins.length)
+  canvas.dataset.links = String(
+    space
+      ? space.springs.length + space.joints.length + space.ropes.length
+      : (apparatus?.rig.count ?? joins.length),
+  )
   canvas.dataset.slack = String(
-    apparatus
-      ? new Set(apparatus.rig.parts.filter((p) => p.extra > 0).map((p) => p.id)).size
-      : joins.filter((l) => ropeSlack(l, frame) > 0).length,
+    space
+      ? space.ropes.filter((r) => r.loose).length
+      : apparatus
+        ? new Set(apparatus.rig.parts.filter((p) => p.extra > 0).map((p) => p.id)).size
+        : joins.filter((l) => ropeSlack(l, frame) > 0).length,
   )
   if (space) {
     canvas.dataset.contacts = String(space.contacts.length)
@@ -704,8 +717,26 @@ export function render(canvas: HTMLCanvasElement, g: Geometry, index: number, ca
     canvas.dataset.z = frame.bodies.map((b) => b.z).join(',')
     canvas.dataset.rotation = frame.bodies.map((b) => b.quaternion?.join(',')).join(';')
     canvas.dataset.impulses = String(space.arrows.filter((a) => a.category === 'impulse').length)
+    canvas.dataset.meshFaces = String(g.spatial!.surfaces.reduce((n, s) => n + (s.facets?.length ?? 0), 0))
+    canvas.dataset.hullFaces = String(g.scene.bodies.reduce((n, b) => n + (b.triangles?.length ?? 0), 0))
+    canvas.dataset.compression = String(Math.max(0, ...space.compressed.map((s) => s.delta)))
+    canvas.dataset.rollingMoments = String(space.arrows.filter((a) => a.label.startsWith('Mᵣ')).length)
+    canvas.dataset.joints = String(space.joints.length)
+    canvas.dataset.ropes = String(space.ropes.length)
     for (const key of ['wheels', 'tracks']) delete canvas.dataset[key]
-  } else for (const key of ['surfaces', 'z', 'impulses']) delete canvas.dataset[key]
+  } else
+    for (const key of [
+      'surfaces',
+      'z',
+      'impulses',
+      'meshFaces',
+      'hullFaces',
+      'compression',
+      'rollingMoments',
+      'joints',
+      'ropes',
+    ])
+      delete canvas.dataset[key]
   if (apparatus) {
     canvas.dataset.contacts = String(apparatus.contacts.length)
     canvas.dataset.wheels = String(apparatus.rig.wheels.filter((w) => w.moving).length)

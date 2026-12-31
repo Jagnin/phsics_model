@@ -18,15 +18,15 @@ import { staged } from './core/stageSchema'
 import { schemas } from './core/validate'
 
 export type Loader = (scene: Scene, source: string) => void
-const subjects = ['全部', '空间力学', '进阶力学', '多阶段', '力学', '电学', '光学', '热学']
+const subjects = ['全部', '综合接触', '空间力学', '进阶力学', '多阶段', '力学', '电学', '光学', '热学']
 const modules = [
   {
     name: '力学',
     icon: Orbit,
     domains: ['dynamics', 'spatial', 'mechanism', 'collision', 'circular', 'lever', 'pulley', 'fluid'],
     available:
-      '空间刚体转动、多点粗糙冲击、滑动与滚动切换、平面、球面、圆柱面、环面与旋转抛物面接触。分段曲轨与脱离、非匀速圆周、动滑轮与惯性卷筒、剪绳与绷紧、弹簧、传送带、连续碰撞、冲量、抛体、功与能量、动量、引力圆轨道、杠杆、压强与浮沉',
-    todo: '任意网格自动接触、弹性形变碰撞、滚动阻力、空间绳路、可伸长绳与椭圆轨道',
+      '网格与凸多面体接触、厚板网格与零厚度网格互撞、球端局部压缩与回弹、滚阻、空间绳路与关节、空间刚体转动、多点粗糙冲击、滑动与滚动切换、平面、球面、圆柱面、环面与旋转抛物面接触。分段曲轨与脱离、非匀速圆周、动滑轮与惯性卷筒、剪绳与绷紧、弹簧、传送带、连续碰撞、冲量、抛体、功与能量、动量、引力圆轨道、杠杆、压强与浮沉',
+    todo: '两张都有板厚或都没有板厚的网格互撞、连续体应力与塑性形变、有限半径绕绳、可伸长绳与椭圆轨道',
   },
   {
     name: '电学与磁学',
@@ -123,6 +123,13 @@ export function Library({
     (s) =>
       (group === '全部' ||
         schemas[s.domain].subject === group ||
+        (group === '综合接触' &&
+          s.domain === 'spatial' &&
+          (s.ropes?.length ||
+            s.joints?.length ||
+            s.surfaces?.some((r) => r.kind === 'mesh') ||
+            s.bodies.some((b) => b.solid === 'polyhedron') ||
+            s.pairs?.some((p) => p.material || p.rollingResistance))) ||
         (group === '空间力学' && s.domain === 'spatial') ||
         (group === '进阶力学' && s.domain === 'mechanism') ||
         (group === '多阶段' && s.domain === 'dynamics' && staged(s))) &&

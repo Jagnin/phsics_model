@@ -245,3 +245,189 @@ test('球面、圆柱面、旋转抛物面与环形管道 · 静置在最低点�
     images.push(png)
   }
 })
+
+const table: Surface = { id: '台', kind: 'plane', origin: [0, 0, 0], axis: [0, 1, 0] }
+test('自由四面体落入三角网槽 · 真实转角、底面三点接触与冲量逐帧同步', async ({ page }) => {
+  const view = await load(
+    page,
+    scene({
+      gravity: 10,
+      duration: 0.3,
+      surfaces: [
+        {
+          id: '槽',
+          kind: 'mesh',
+          origin: [0, 0, 0],
+          vertices: [
+            [-2, 1, -1],
+            [-1, 0, -1],
+            [1, 0, -1],
+            [2, 1, -1],
+            [-2, 1, 1],
+            [-1, 0, 1],
+            [1, 0, 1],
+            [2, 1, 1],
+          ],
+          triangles: [
+            [0, 1, 5],
+            [0, 4, 5],
+            [1, 2, 6],
+            [1, 5, 6],
+            [2, 3, 7],
+            [2, 6, 7],
+          ],
+        },
+      ],
+      bodies: [
+        {
+          id: 'A',
+          mass: 1,
+          solid: 'polyhedron',
+          vertices: [
+            [0, 0.75, 0],
+            [-0.65, -0.25, -0.4],
+            [0.65, -0.25, -0.4],
+            [0, -0.25, 0.8],
+          ],
+          triangles: [
+            [0, 1, 2],
+            [0, 3, 1],
+            [0, 2, 3],
+            [1, 2, 3],
+          ],
+          principal: [0.15, 0.15, 0.15],
+          center: [0, 0.45, 0],
+          linear: [0, 0, 0],
+          angular: [0, 1, 0],
+        },
+      ],
+      pairs: [{ a: 'A', b: '槽', mu: 0, restitution: 0 }],
+    }),
+  )
+  await expect(view).toHaveAttribute('data-mesh-faces', '6')
+  await expect(view).toHaveAttribute('data-hull-faces', '4')
+  const initial = await view.screenshot()
+  await phase(page, 1).click()
+  await expect(view).toHaveAttribute('data-impulses', '3')
+  expect(Number(await view.getAttribute('data-t'))).toBeCloseTo(0.2, 5)
+  expect(Number((await view.getAttribute('data-rotation'))!.split(',')[1])).toBeCloseTo(Math.sin(0.1), 5)
+  expect((await view.screenshot()).equals(initial)).toBe(false)
+  await icon(page, '事件前').click()
+  await expect(view).toHaveAttribute('data-impulses', '0')
+})
+test('三维绳绷紧 · 余绳、传递冲量及张力切换同步', async ({ page }) => {
+  const view = await load(
+    page,
+    scene({
+      gravity: 10,
+      bodies: [{ ...sphere, center: [0, -1, 0] }],
+      ropes: [{ id: '绳', length: 2, points: [{ anchor: [0, 0, 0] }, { body: 'A' }] }],
+      targets: ['slack1', 'tension1', 'v'],
+    }),
+  )
+  await expect(view).toHaveAttribute('data-ropes', '1')
+  await expect(view).toHaveAttribute('data-slack', '1')
+  await expect(page.locator('.spatial-contact')).toContainText('余绳 1 m')
+  const folded = await view.screenshot()
+  await phase(page, 1).click()
+  await expect(view).toHaveAttribute('data-slack', '0')
+  await expect(view).toHaveAttribute('data-impulses', '1')
+  expect(Number(await view.getAttribute('data-t'))).toBeCloseTo(Math.sqrt(0.2), 5)
+  await expect(page.locator('.spatial-contact')).toContainText('绳绷紧')
+  expect((await view.screenshot()).equals(folded)).toBe(false)
+  await icon(page, '下一帧').click()
+  await expect(view).toHaveAttribute('data-impulses', '0')
+  await expect(values(page).nth(1)).toHaveText('10 N')
+})
+test('移动端材料压缩 · 极值时球冠、压缩标尺与动能转为储能，恢复后读数归零', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  const view = await load(
+    page,
+    scene({
+      duration: 0.2,
+      bodies: [{ ...sphere, center: [0, 0.4, 0], linear: [0, -2, 0] }],
+      surfaces: [table],
+      pairs: [
+        {
+          a: 'A',
+          b: '台',
+          mu: 0,
+          restitution: 0,
+          material: { law: 'linear', stiffness: 10000, damping: 0, maxCompression: 0.08 },
+        },
+      ],
+      targets: ['compression1', 'Uc', 'vy'],
+    }),
+  )
+  const meter = page.getByRole('meter', { name: /法向压缩量/ })
+  await expect(meter).toHaveAttribute('aria-valuenow', '0')
+  await phase(page, 2).click()
+  await expect(meter).toHaveAttribute('aria-valuetext', '20 毫米')
+  const delta = Number(await view.getAttribute('data-compression'))
+  expect(delta).toBeCloseTo(0.02, 7)
+  expect(Number(await meter.getAttribute('aria-valuenow'))).toBeCloseTo(delta, 7)
+  expect(Number(await view.getAttribute('data-t'))).toBeCloseTo(0.1 + Math.PI / 200, 6)
+  await expect(values(page).nth(1)).toHaveText('2 J')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+  await page.getByRole('slider', { name: '播放进度' }).press('End')
+  await expect(meter).toHaveAttribute('aria-valuenow', '0')
+  await expect(view).toHaveAttribute('data-compression', '0')
+  await expect(values(page).nth(2)).toHaveText('2 m/s')
+})
+test('滚动停止 · 滚阻力矩从接触点撤去，箭头与实时读数同时归零', async ({ page }) => {
+  const view = await load(
+    page,
+    scene({
+      duration: 2,
+      gravity: 10,
+      bodies: [{ ...sphere, linear: [1, 0, 0], angular: [0, 0, -5] }],
+      surfaces: [table],
+      pairs: [{ a: 'A', b: '台', mu: 0.2, restitution: 0, rollingResistance: 0.02 }],
+      targets: ['rollingM1', 'v', 'omega'],
+    }),
+  )
+  await expect(view).toHaveAttribute('data-rolling-moments', '1')
+  await expect(page.locator('.spatial-contact')).toContainText('滚阻')
+  expect(parseFloat(await values(page).first().innerText())).toBeCloseTo(0.2, 6)
+  await phase(page, 1).click()
+  await expect(view).toHaveAttribute('data-rolling-moments', '0')
+  expect(Number(await view.getAttribute('data-t'))).toBeCloseTo(1.4, 6)
+  await expect(page.locator('.spatial-contact')).not.toContainText('滚阻')
+  expect(parseFloat(await values(page).first().innerText())).toBeCloseTo(0, 6)
+})
+test('刚性连杆和铰链 · 同帧两约束随运动更新，改变视角不改变姿态', async ({ page }) => {
+  const view = await load(
+    page,
+    scene({
+      gravity: 10,
+      duration: 0.25,
+      bodies: [
+        { ...sphere, center: [0, 0, 0] },
+        { ...sphere, id: 'B', center: [2, 0, 0] },
+      ],
+      joints: [
+        { id: '杆', kind: 'rod', a: 'A', b: 'B', length: 2 },
+        {
+          id: '轴',
+          kind: 'hinge',
+          a: 'A',
+          localA: [0, 0.2, 0],
+          anchor: [0, 0.2, 0],
+          axisA: [0, 0, 1],
+          axisB: [0, 0, 1],
+        },
+      ],
+    }),
+  )
+  await expect(view).toHaveAttribute('data-joints', '2')
+  await expect(view).toHaveAttribute('data-links', '2')
+  const start = await view.screenshot()
+  const initial = await view.getAttribute('data-rotation')
+  await page.getByRole('slider', { name: '播放进度' }).press('End')
+  await expect(view).toHaveAttribute('data-t', '0.25')
+  const end = await view.getAttribute('data-rotation')
+  expect(end).not.toEqual(initial)
+  expect((await view.screenshot()).equals(start)).toBe(false)
+  await icon(page, '切换正视图').click()
+  await expect(view).toHaveAttribute('data-rotation', end!)
+})

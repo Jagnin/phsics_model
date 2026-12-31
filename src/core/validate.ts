@@ -2,14 +2,15 @@ import type { Domain, Scene } from './types'
 import { validateRules } from './stageSchema.ts'
 import { validateMechanism } from './mechanismSchema.ts'
 import { validateSpatial } from './spatialSchema.ts'
+import { validateRig } from './rigSchema.ts'
 
 type Schema = { global: string; body: string; title: string; subject: string }
 export const schemas: Record<Domain, Schema> = {
   spatial: {
     title: '空间刚体与接触',
     subject: '力学',
-    global: 'duration gravity surfaces pairs actuations springs',
-    body: 'solid mass center linear angular quaternion radius height size principal push moment probes',
+    global: 'duration gravity surfaces pairs actuations springs joints ropes',
+    body: 'solid mass center linear angular quaternion radius height size principal push moment probes vertices triangles',
   },
   mechanism: {
     title: '曲轨与刚体系统',
@@ -44,6 +45,14 @@ export const schemas: Record<Domain, Schema> = {
   thermal: { global: '', body: 'mass specificHeat temperature', title: '热平衡', subject: '热学' },
 }
 export const quantities: Record<string, [string, string, string]> = {
+  thickness: ['板厚', 'h', 'm'],
+  rollingResistance: ['滚阻力臂', 'b', 'm'],
+  stiffness: ['接触刚度', 'k', 'N/m'],
+  damping: ['材料阻尼系数', 'c', 's/m'],
+  maxCompression: ['允许压缩量', 'δₘ', 'm'],
+  axisA: ['铰链轴 A', 'n₁', '1'],
+  axisB: ['铰链轴 B', 'n₂', '1'],
+  vertices: ['网格顶点', 'P', 'm'],
   center: ['质心位置', 'r', 'm'],
   linear: ['初速度', 'v₀', 'm/s'],
   angular: ['初角速度', 'ω₀', 'rad/s'],
@@ -125,7 +134,7 @@ function members(record: Record<string, unknown>, allowed: string, scope: string
     if (!fields.includes(key)) throw new Error(scope + '不支持字段「' + key + '」。请核对物理模型。')
     if (Object.hasOwn(quantities, key)) {
       if (
-        ['center', 'linear', 'angular', 'principal', 'push', 'moment', 'size'].includes(key) &&
+        ['center', 'linear', 'angular', 'principal', 'push', 'moment', 'size', 'vertices'].includes(key) &&
         Array.isArray(value)
       )
         continue
@@ -237,12 +246,24 @@ export function validate(input: unknown): Scene {
   if (units !== undefined) {
     for (const [field, unit] of Object.entries(object(units, '单位声明'))) {
       const q = Object.hasOwn(quantities, field) ? quantities[field] : undefined
+      if (d === 'spatial' && field === 'stiffness' && Array.isArray(scene.pairs)) {
+        const materials = (input as Scene).pairs!.flatMap((p) => (p?.material ? [p.material] : []))
+        if (materials.length && materials.every((m) => m.law === 'hertz')) {
+          if (unit !== 'N/m^1.5') throw Error('单位不匹配：赫兹接触刚度请使用 N/m^1.5。')
+          continue
+        }
+        if (materials.some((m) => m.law === 'hertz'))
+          throw Error('混合材料不能统一声明刚度单位，请分别使用 SI 数值。')
+      }
       if (!q || typeof unit !== 'string' || (Object.hasOwn(aliases, unit) ? aliases[unit] : unit) !== q[2])
         throw new Error('单位不匹配：' + field + ' ' + (q ? '应使用 ' + q[2] : '未经定义') + '。请先换算。')
     }
   }
   if (d === 'dynamics') validateRules(input as Scene)
   if (d === 'mechanism') validateMechanism(input as Scene)
-  if (d === 'spatial') validateSpatial(input as Scene)
+  if (d === 'spatial') {
+    validateSpatial(input as Scene)
+    validateRig(input as Scene)
+  }
   return input as Scene
 }

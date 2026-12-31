@@ -20,7 +20,7 @@ import { fmt, nearest } from './core/solve'
 import { ModuleDiagram } from './core/ModuleDiagram'
 import { geometry } from './scene/geometry'
 import { mechanismSummary } from './scene/mechanism'
-import { initialYaw, spatialSummary } from './scene/spatial'
+import { initialYaw, ropeSites, spatialSummary } from './scene/spatial'
 import { home, render, type Layers, type Camera } from './scene/draw'
 import { Graph } from './charts'
 import { StageStrip } from './scene/StageStrip'
@@ -54,6 +54,31 @@ export default function SceneView(props: Props) {
   const spatial = scene.domain === 'spatial'
   const modes = { stick: '静接触', slide: '滑动', roll: '滚动', smooth: '光滑接触', impact: '碰撞' }
   const contactModes = Array.from(new Set((frame?.spatialContacts ?? []).map((hit) => modes[hit.mode])))
+  if (spatial && frame) {
+    const ropes = ropeSites(scene, frame)
+    const loose = ropes.filter((r) => r.loose)
+    if (ropes.length === 1) contactModes.push(loose.length ? '余绳 ' + fmt(loose[0].slack) + ' m' : '绳绷紧')
+    else if (ropes.length > 1)
+      contactModes.push(ropes.length - loose.length + ' / ' + ropes.length + ' 条绳绷紧')
+    if (frame.spatialContacts?.some((hit) => hit.rollingTorque && Math.hypot(...hit.rollingTorque) > 1e-11))
+      contactModes.push('滚阻')
+  }
+  const gauge =
+    spatial && frame
+      ? scene.pairs
+          ?.flatMap((pair, i) =>
+            pair.material
+              ? [
+                  {
+                    label: pair.a + '–' + pair.b,
+                    value: Math.max(0, frame.values['compression' + (i + 1)] ?? 0),
+                    max: pair.material.maxCompression,
+                  },
+                ]
+              : [],
+          )
+          .sort((a, b) => b.value / b.max - a.value / a.max)[0]
+      : undefined
   const progress = live ? progressFor(frames, index) : 0
   const [speed, setSpeed] = useState(1)
   const [expanded, setExpanded] = useState(false)
@@ -73,7 +98,7 @@ export default function SceneView(props: Props) {
       : (scene.bodies[0]?.angle ?? 0) > 0 && scene.bodies[0]?.kind === 'rail'
         ? -0.38
         : 0.38,
-    pitch: spatial ? 0.46 : home.pitch,
+    pitch: spatial ? (scene.surfaces?.some((s) => s.kind === 'mesh') ? 0.76 : 0.46) : home.pitch,
   }
   const [camera, setCamera] = useState<Camera>(resetView)
   const target = camera.follow === undefined ? undefined : scene.bodies[camera.follow]
@@ -88,7 +113,10 @@ export default function SceneView(props: Props) {
   const mobileLayers = Object.keys(layerNames) as (keyof Layers)[]
   const hasForces = useMemo(
     () =>
-      frames.some((f) => f.spatialContacts?.length || f.bodies.some((b) => b.forces.length)) ||
+      frames.some(
+        (f) =>
+          f.constraintImpulses?.length || f.spatialContacts?.length || f.bodies.some((b) => b.forces.length),
+      ) ||
       !!scene.actuations?.some((a) => a.impulse || a.angularImpulse || a.moment) ||
       scene.bodies.some((b) => b.moment),
     [frames, scene],
@@ -285,10 +313,34 @@ export default function SceneView(props: Props) {
                 {[target ? '跟随 ' + target.id : '', ...contactModes].filter(Boolean).join(' · ')}
               </div>
             )}
-            <div className="world-hint">
-              <MousePointer2 size={13} />
-              拖动旋转 · 滚轮缩放
-            </div>
+            {gauge ? (
+              <div
+                className="compression-gauge"
+                role="meter"
+                aria-label={gauge.label + ' 法向压缩量'}
+                aria-valuemin={0}
+                aria-valuenow={gauge.value}
+                aria-valuemax={gauge.max}
+                aria-valuetext={fmt(gauge.value * 1000) + ' 毫米'}
+                title={
+                  gauge.label +
+                  ' 法向压缩量 · 校验上限 ' +
+                  fmt(1000 * gauge.max) +
+                  ' mm，球面压缩区按切平面示意'
+                }
+              >
+                <span>{gauge.label} 压缩</span>
+                <strong>{fmt(gauge.value * 1000)} mm</strong>
+                <i>
+                  <b style={{ width: Math.min(100, (100 * gauge.value) / gauge.max) + '%' }} />
+                </i>
+              </div>
+            ) : (
+              <div className="world-hint">
+                <MousePointer2 size={13} />
+                拖动旋转 · 滚轮缩放
+              </div>
+            )}
           </>
         ) : (
           <div className="diagram">
@@ -344,7 +396,7 @@ export default function SceneView(props: Props) {
             )}
           </div>
           <span className="time">
-            <b>{end > 999 ? fmt(frame.t, 0) : end < 0.1 ? fmt(frame.t, 5) : frame.t.toFixed(2)}</b> /{' '}
+            <b>{end > 999 ? fmt(frame.t, 0) : end < 0.1 || gauge ? fmt(frame.t, 5) : frame.t.toFixed(2)}</b> /{' '}
             {end > 999 ? fmt(end, 0) : end < 0.1 ? fmt(end, 5) : end.toFixed(2)} s
           </span>
           <label className="rates">

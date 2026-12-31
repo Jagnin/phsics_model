@@ -363,8 +363,8 @@ export function ProblemInput({ initial, json, status, load }: Props) {
             </p>
             <p>
               空间力学使用 spatial。center、linear、angular 依次为质心坐标、速度和角速度，均按 X、Y、Z
-              给出。surfaces 描述静止曲面，pairs 指定接触双方，actuations 指定定时作用。局部球形探针 probes
-              和弹簧 springs 可通过 JSON 添加。
+              给出。surfaces 描述静止曲面，pairs 指定接触双方，actuations 指定定时作用。
+              网格导入、空间绳路、关节和弹簧可用表单添加。局部球形探针 probes 通过 JSON 添加。
             </p>
           </details>
         </div>

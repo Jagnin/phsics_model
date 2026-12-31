@@ -4,9 +4,20 @@ import { guard, val, tex } from './modBase'
 import { suffix } from './stageSchema'
 const num = (x: number) => (Math.abs(x) < 1e-11 ? 0 : Number(x.toPrecision(5)))
 function eventName(id: string) {
-  const m = /^(roll|slide|impact)(\d+)$/.exec(id)
+  const m = /^(roll|slide|impact|compress|peak|recover|tight|loose|stop)(\d+)$/.exec(id)
   if (!m) return id
-  const label = m[1] === 'roll' ? '无滑动滚动' : m[1] === 'slide' ? '滑动' : '碰撞'
+  const names: Record<string, string> = {
+    roll: '无滑动滚动',
+    slide: '滑动',
+    impact: '碰撞',
+    compress: '压缩开始',
+    peak: '压缩极值',
+    recover: '材料分离',
+    tight: '绷紧',
+    loose: '绳索卸载',
+    stop: '滚动停止',
+  }
+  const label = names[m[1]]
   return '第 ' + m[2] + ' 次' + label
 }
 const triple = (x: number[]) => '(' + x.map(num).join(', ') + ')'
@@ -70,6 +81,29 @@ export function spatialReport(w: Space, frames: Frame[], stages: Stage[], pendin
   }
   s.bodies.forEach((b, i) => define(perBody, b.id + ' ', suffix(i)))
   define(whole)
+  if (s.pairs?.some((p) => p.material))
+    define({ Uc: ['接触弹性势能', 'U꜀', 'J'], Qd: ['材料耗散', 'Qd', 'J'] })
+  if (s.pairs?.some((p) => p.rollingResistance !== undefined)) define({ Qr: ['滚阻耗散', 'Qᵣ', 'J'] })
+  s.pairs?.forEach((p, i) => {
+    const label = p.a + '–' + p.b + ' '
+    if (p.material) define({ compression: ['最大压缩深度', 'δ', 'm'] }, label, String(i + 1))
+    if (p.rollingResistance !== undefined)
+      define({ rollingM: ['滚阻力矩大小之和', 'Mᵣ', 'N·m'] }, label, String(i + 1))
+  })
+  s.ropes?.forEach((r, i) =>
+    define(
+      { tension: ['张力', 'T', 'N'], slack: ['余绳', 'Δℓ', 'm'], ropeJ: ['最近张力冲量', 'Jₜ', 'N·s'] },
+      r.id + ' ',
+      String(i + 1),
+    ),
+  )
+  s.joints?.forEach((j, i) =>
+    define(
+      { jointF: ['关节反力大小', 'R', 'N'], jointM: ['约束力偶大小', 'M', 'N·m'] },
+      j.id + ' ',
+      String(i + 1),
+    ),
+  )
   s.pairs?.forEach((p, i) => define(perPair, p.a + '–' + p.b + ' ', String(i + 1)))
   s.springs?.forEach((l, i) =>
     define({ T: ['弹力', 'T', 'N'], e: ['形变量', 'Δℓ', 'm'] }, l.id + ' ', String(i + 1)),
@@ -100,7 +134,97 @@ export function spatialReport(w: Space, frames: Frame[], stages: Stage[], pendin
         formula: tex`m\dot{\mathbf v}=\sum \mathbf F,\quad \dot{\mathbf L}_C=\sum\boldsymbol\tau_C,\quad \mathbf L_C=R I_C R^T\boldsymbol\omega`,
       })
     }
-    if (stage.kind === 'impact' && stage.before) {
+    if (!i)
+      for (const sheet of s.surfaces ?? []) {
+        const h = sheet.thickness
+        if (h === undefined) continue
+        steps.push({
+          time: 0,
+          title: '从网格中面确定真实碰撞边界',
+          text:
+            sheet.id +
+            ' 固定在 ' +
+            sheet.body +
+            ' 上，板厚 ' +
+            num(h) +
+            ' m。沿每片的单位法向向两侧各延伸 ' +
+            num(h / 2) +
+            ' m，连同侧边一起检查接触。位于孔洞内的点不受支持力。',
+          formula: tex`\mathbf p_\pm=\mathbf x_C+R\left(\mathbf r\pm\frac{h}{2}\mathbf n\right),\quad h/2=${val(h / 2)}\,\mathrm m`,
+        })
+      }
+    if (!i && s.joints?.length)
+      steps.push({
+        time: 0,
+        title: '限制连接点的相对运动',
+        text:
+          s.joints
+            .map((j, k) => j.id + ' 的初始反力大小为 ' + num(f.values['jointF' + (k + 1)]) + ' N')
+            .join('。') +
+          '。球铰保持两端重合，铰链仅允许绕共同轴相对转动，连杆保持两端距离。按作用点计算力矩。',
+        formula: tex`\mathbf v_P=\mathbf v_C+\boldsymbol\omega\times \mathbf r,\quad\boldsymbol\tau_C=\mathbf r\times\mathbf R+\mathbf M`,
+      })
+    if (s.ropes?.length)
+      steps.push({
+        time: stage.start,
+        title: '联立各段绳长与张力',
+        text:
+          s.ropes
+            .map(
+              (r, k) =>
+                r.id +
+                ' 共 ' +
+                (r.points.length - 1) +
+                ' 段，当前余长 ' +
+                num(f.values['slack' + (k + 1)]) +
+                ' m，张力 ' +
+                num(f.values['tension' + (k + 1)]) +
+                ' N',
+            )
+            .join('。') + '。若有余长，张力为零。移动导向点受到两段绳的合力。',
+        formula: tex`s=L-\sum_i\|\mathbf p_{i+1}-\mathbf p_i\|\geq0,\quad T\geq0,\quad sT=0`,
+      })
+    if (stage.ruleIds?.some((x) => /^(compress|peak)\d+$/.test(x)))
+      steps.push({
+        time: stage.start,
+        title: '跟踪接触压缩与回弹',
+        text:
+          '压缩速度取正。线性接触指数 p 为 1，赫兹接触为 1.5。阻尼使部分能量耗散，法向力最低为零。本时刻储能 ' +
+          num(f.values.Uc) +
+          ' J。',
+        formula: tex`N=k\delta^p\max(0,1+c\dot\delta),\quad U_c=\frac{k\delta^{p+1}}{p+1}`,
+      })
+    if (s.pairs?.some((p, k) => p.rollingResistance && f.values['N' + (k + 1)] > 0))
+      steps.push({
+        time: stage.start,
+        title: '计算滚动阻力矩',
+        text: '滚阻力臂 b 的单位为米。接触点即使不滑动，相对滚动也会耗散机械能。滚动停止后检查保持静止需要的力矩。',
+        formula: tex`\|\mathbf M_r\|\le bN,\quad P_r=-\mathbf M_r\cdot\boldsymbol\omega_{rel}`,
+      })
+    if (stage.ruleIds?.some((id) => id.startsWith('peak'))) {
+      s.pairs?.forEach((pair, k) => {
+        if (!pair.material || !(f.values['compression' + (k + 1)] > 0)) return
+        const { material: m } = pair,
+          p = m.law === 'linear' ? 1 : 1.5
+        const depth = f.values['compression' + (k + 1)],
+          elastic = m.stiffness * depth ** p
+        steps.push({
+          time: stage.start,
+          title: '把压缩量代入材料方程',
+          text:
+            pair.a +
+            ' 与 ' +
+            pair.b +
+            ' 的最深接触点压缩 ' +
+            num(depth * 1000) +
+            ' mm。该点弹性部分的力为 ' +
+            num(elastic) +
+            ' N。按力随压缩量的变化累加，得到这一点暂时储存的能量。',
+          formula: tex`U=\frac{${val(m.stiffness)}\times ${val(depth)}^{${val(p + 1)}}}{${val(p + 1)}}\approx ${val((elastic * depth) / (p + 1))}\,\mathrm J`,
+        })
+      })
+    }
+    if ((stage.kind === 'impact' || f.constraintImpulses?.length) && stage.before) {
       const incoming = stage.before
       const changes = f.bodies.flatMap((b, j) => {
         const a = incoming.bodies[j],
@@ -198,7 +322,7 @@ export function spatialReport(w: Space, frames: Frame[], stages: Stage[], pendin
               ' rad/s',
           )
           .join('。') + '。',
-      formula: tex`K=\sum_i\left(\tfrac12 m_i v_i^2+\tfrac12 \boldsymbol\omega_i\cdot\mathbf L_{C,i}\right)\approx ${val(last.values.Ktotal)}\,\mathrm{J}`,
+      formula: tex`K=\sum_i\left(\tfrac12 m_i v_i^2+\tfrac12 \boldsymbol\omega_i\cdot\mathbf L_{C,i}\right)\approx ${val(last.values.Ktotal < 1e-20 ? 0 : last.values.Ktotal)}\,\mathrm{J}`,
     })
   }
   for (const target of s.targets ?? []) {
@@ -224,9 +348,15 @@ export function spatialReport(w: Space, frames: Frame[], stages: Stage[], pendin
   if (s.gravity === undefined) notes.push('未指定 g，使用 9.8 m/s²。')
   if (s.pairs?.length)
     notes.push(
-      '只计算指定接触对。采用刚性瞬时碰撞与库仑摩擦。冗余接触的单点分力可能不唯一，读数显示各点大小之和，滑速仅统计持续受压点。',
+      '只计算指定接触对。未设材料的接触采用刚性瞬时碰撞。冗余接触的单点分力可能不唯一，读数显示各点大小之和，滑速仅统计持续受压点。',
     )
   if (s.bodies.some((b) => b.probes)) notes.push('自定义探针代替外形接触，只在指定球端或点上检测。')
+  if (s.ropes?.length)
+    notes.push('轻绳无质量、不可伸长。导向点无摩擦且忽略半径，沿程张力相同。松绳曲线仅示意余长。')
+  if (s.pairs?.some((p) => p.material))
+    notes.push(
+      '用局部法向压缩描述形变。画面只示意接触变形，未求材料内部应力。瞬时碰撞组数不含有限时长的材料接触。',
+    )
   for (const a of pending) notes.push('本次观察尚未执行 ' + a.id + '。')
   return {
     frames,
@@ -235,11 +365,25 @@ export function spatialReport(w: Space, frames: Frame[], stages: Stage[], pendin
       { label: '三维运动与姿态', detail: '按三轴惯量、世界角动量与单位四元数推进，检查各分量和姿态长度。' },
       {
         label: '能量平衡',
-        detail:
-          '含平动、自转、弹簧、重力、外功、摩擦热与冲击损失，最大归一化误差 ' +
-          w.maxError.toExponential(2) +
-          '。',
+        detail: '核对平动、自转、势能、外功及各项耗散，最大归一化误差 ' + w.maxError.toExponential(2) + '。',
       },
+      ...(s.ropes?.length || s.joints?.length
+        ? [
+            {
+              label: '绳路与关节',
+              detail:
+                '绳长超限量、关节位置和速度偏差的最大绝对值（SI）为 ' + w.maxRigError.toExponential(2) + '。',
+            },
+          ]
+        : []),
+      ...(s.pairs?.some((p) => p.material)
+        ? [
+            {
+              label: '材料适用范围',
+              detail: '采样最大压缩量 ' + num(w.maxCompression * 1000) + ' mm，已核对每步压缩上限。',
+            },
+          ]
+        : []),
       ...(s.pairs?.length
         ? [
             {

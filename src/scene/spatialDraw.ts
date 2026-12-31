@@ -1,12 +1,19 @@
 import type { Vector3 } from 'three'
 import type { Frame, Scene } from '../core/types'
 import { V, plus } from './basis'
+import { hangingRope } from './geometry'
+import { facets, type Facet } from './triangles'
+import { sphereCuts, outline2 } from './compression'
 import {
   coil,
+  compressedSites,
+  jointSites,
   pose,
+  ropeSites,
   spatialArrows,
   springSites,
   tangentBasis,
+  updateMesh,
   type Pose,
   type SpatialGeometry,
   type SurfacePatch,
@@ -24,6 +31,7 @@ type Painting = {
   gradient: (ps: P[], a: string, b: string) => CanvasGradient
   text: (p: P, label: string, color: string, font?: string, outline?: boolean) => void
   project: (p: Vector3) => P
+  projectInto: (p: Vector3, out: P) => P
   ball: (center: Vector3, r: number, color: string) => void
 }
 const TAU = Math.PI * 2
@@ -38,6 +46,16 @@ function mix(rgb: string, end: string, ratio: number) {
 }
 const accent = '#ffd76b'
 const ink = '#29466f'
+const surfaceShades = Array.from({ length: 65 }, (_, k) => mix('#88a7ca', '#e5f3ff', k / 64))
+const plateShades = new Map<string, string[]>()
+function tintedPlate(color: string) {
+  let shades = plateShades.get(color)
+  if (!shades) {
+    shades = Array.from({ length: 65 }, (_, k) => mix(color, '#eefaff', 0.09 + (0.62 * k) / 64))
+    plateShades.set(color, shades)
+  }
+  return shades
+}
 
 export function spatialPainter(scene: Scene, space: SpatialGeometry, frame: Frame, paint: Painting) {
   const { view, px, colors, line, poly, disk, gradient, text, project, ball, c } = paint
@@ -45,6 +63,9 @@ export function spatialPainter(scene: Scene, space: SpatialGeometry, frame: Fram
   const light = V(-0.35, 0.88, 0.35).addScaledVector(view, 0.35).normalize()
   const bodies = frame.bodies.map((state, i) => pose(scene.bodies[i], state))
   const springs = springSites(scene, frame)
+  const ropes = ropeSites(scene, frame),
+    joints = jointSites(scene, frame)
+  const compressed = compressedSites(scene, frame)
   const contacts = frame.spatialContacts ?? []
   const projectAll = (points: Vector3[]) => points.map(project)
   const shade = (color: string, n: Vector3) => {
@@ -97,6 +118,66 @@ export function spatialPainter(scene: Scene, space: SpatialGeometry, frame: Fram
         '#2a436e',
       )
       c.restore()
+    }
+  }
+  function terrain(patch: SurfacePatch) {
+    updateMesh(patch, frame)
+    const { world, screen, order, depth, panels, indices } = patch.mesh!
+    const owner = scene.bodies.findIndex((b) => b.id === patch.source.body)
+    const rim = owner >= 0 ? colors[owner % colors.length] : '#426888'
+    const thick = patch.source.thickness !== undefined
+    const shades = thick ? tintedPlate(rim) : surfaceShades
+    for (let i = 0; i < world.length; i++) paint.projectInto(world[i], screen[i])
+    for (let i = 0; i < panels.length; i++) depth[i] = panels[i].center.dot(view)
+    order.sort((a, b) => depth[a] - depth[b] || a - b)
+    const triangle = [screen[0], screen[0], screen[0]]
+    const edgePath = [screen[0], screen[0]]
+    const dashed = [3, 4],
+      solid: number[] = []
+    for (const i of order) {
+      const face = panels[i]
+      if (thick && face.normal.dot(view) <= 0) continue
+      for (let j = 0; j < 3; j++) triangle[j] = screen[indices[i][j]]
+      const slope = face.normal.dot(light) * (face.normal.dot(view) < 0 ? -1 : 1)
+      const base = shades[Math.round(32 + 32 * slope)]
+      // Fine meshes use one flat colour per facet. This avoids allocating
+      // thousands of gradients while a carrier is in motion.
+      poly(triangle, thick || panels.length > 96 ? base : gradient(triangle, base, '#acc5df'), base, 0.9)
+      for (let j = 0; j < 3; j++) {
+        const edge = face.edges[j],
+          p = triangle[j],
+          q = triangle[(j + 1) % 3]
+        edgePath[0] = p
+        edgePath[1] = q
+        if (thick) {
+          if (edge !== 'seam') line(edgePath, ink, 1.2, solid)
+        } else if (edge === 'seam') {
+          if (Math.abs(p.x - q.x) + Math.abs(p.y - q.y) > 18) line(edgePath, '#6282ac73', 0.8, dashed)
+        } else line(edgePath, edge === 'rim' ? rim : '#6083a6', edge === 'rim' ? 2 : 1.2, solid)
+      }
+    }
+  }
+  function mesh(triangles: Facet[], color: string) {
+    const visible = triangles
+      .filter((f) => f.normal.dot(view) > 0)
+      .sort((a, b) => a.center.dot(view) - b.center.dot(view))
+    for (const panel of visible) {
+      const corners = projectAll(panel.corners)
+      const base = shade(color, panel.normal)
+      poly(corners, base, base, 1)
+      panel.edges.forEach((edge, j) => {
+        const p = corners[j],
+          q = corners[(j + 1) % 3]
+        if (edge !== 'seam') line([p, q], '#203d6daa', 1.2)
+      })
+    }
+    // One material mark per visible planar face, fixed in local coordinates.
+    for (const f of visible) {
+      const [a, b] = f.corners
+      const p = project(a.clone().lerp(f.center, 0.22))
+      const q = project(b.clone().lerp(f.center, 0.22))
+      if (Math.hypot(p.x - q.x, p.y - q.y) < 18 || f.normal.dot(view) < 0.18) continue
+      line([p, { x: p.x + (q.x - p.x) * 0.3, y: p.y + (q.y - p.y) * 0.3 }], accent, 2.3)
     }
   }
   function shell(patch: SurfacePatch) {
@@ -184,7 +265,9 @@ export function spatialPainter(scene: Scene, space: SpatialGeometry, frame: Fram
   }
   function ground() {
     for (const surface of surfaces)
-      if (surface.closed) shell(surface)
+      if (surface.source.thickness !== undefined) continue
+      else if (surface.mesh) terrain(surface)
+      else if (surface.closed) shell(surface)
       else plane(surface)
     for (const s of springs) {
       const chain = projectAll(coil(s.from, s.to, scale * 0.02))
@@ -196,6 +279,28 @@ export function spatialPainter(scene: Scene, space: SpatialGeometry, frame: Fram
         disk(p, 2.8, '#476182')
       }
     }
+    for (const rope of ropes) {
+      const pts = projectAll(hangingRope(rope.points, rope.loose ? rope.slack : 0))
+      line(pts, '#ffffffce', 4.6)
+      line(pts, rope.loose ? '#be6c2e' : '#345882', 2.5, rope.loose ? [5, 3] : [])
+      // A guide turning a taut rope back onto itself carries two strands.
+      // Render them as a double stroke centred on the exact common path.
+      if (!rope.loose)
+        for (let j = 2; j < rope.points.length; j++) {
+          if (rope.points[j].distanceTo(rope.points[j - 2]) > 1e-9) continue
+          const segment = [pts[j - 1], pts[j]]
+          line(segment, '#345882', 6.2)
+          line(segment, '#edf7ff', 2)
+        }
+    }
+    for (const joint of joints)
+      if (joint.kind === 'rod') {
+        const path = projectAll([joint.from, joint.to])
+        const width = Math.max(4, Math.min(12, px * joint.from.distanceTo(joint.to) * 0.035))
+        line(path, '#325176', width + 2.6)
+        line(path, '#89aeca', width)
+        line(path, '#e3f6ff', width * 0.4)
+      }
   }
   function sphere(p: Pose, color: string) {
     const R = p.span.x
@@ -296,6 +401,10 @@ export function spatialPainter(scene: Scene, space: SpatialGeometry, frame: Fram
     const m = scene.bodies[i],
       p = bodies[i],
       color = colors[i % colors.length]
+    // Plates travel in the depth order of their carrier, ahead of the
+    // support sheet independent of the surfaces' order in the input.
+    for (const surface of surfaces)
+      if (surface.source.thickness !== undefined && surface.source.body === m.id) terrain(surface)
     const outside = (point: Vector3) => {
       const d = point.clone().sub(p.center)
       return m.solid === 'sphere'
@@ -311,14 +420,31 @@ export function spatialPainter(scene: Scene, space: SpatialGeometry, frame: Fram
         line(projectAll([p.center, probe.at]), '#627fa2', 3.2)
         line(projectAll([p.center, probe.at]), '#dbeeff', 1.1)
       }
+    function rounded(center: Vector3, radius: number, draw: () => void) {
+      const cuts = sphereCuts(compressed, i, center, radius, view)
+      if (!cuts.length) return draw()
+      c.save()
+      for (const cut of cuts) {
+        const outline = outline2(projectAll(cut.outline))
+        c.beginPath()
+        for (const pt of outline) c.lineTo(pt.x, pt.y)
+        c.closePath()
+        c.clip()
+      }
+      draw()
+      for (const cut of cuts) if (cut.front) poly(projectAll(cut.rim), '#ffb64a99', '#b45e19', 1)
+      c.restore()
+    }
     const probeBall = ({ at, radius }: Pose['probes'][number]) => {
-      if (radius > 0) ball(at, radius, '#efa43d')
+      if (radius > 0) rounded(at, radius, () => ball(at, radius, '#efa43d'))
       if (radius * px < 2.5) disk(project(at), 2.3, accent, ink, 0.8)
     }
     const near = (probe: Pose['probes'][number]) => probe.at.clone().sub(p.center).dot(view) >= 0
     for (const q of p.probes) if (!near(q)) probeBall(q)
-    if (m.solid === 'box') box(p, color)
+    if (m.solid === 'polyhedron') mesh(facets(p.vertices, m.triangles!, p.center), color)
+    else if (m.solid === 'box') box(p, color)
     else if (m.solid === 'cylinder') cylinder(p, color)
+    else if (!m.probes) rounded(p.center, p.span.x, () => sphere(p, color))
     else sphere(p, color)
     for (const q of p.probes) if (near(q)) probeBall(q)
     if (bodies.length > 1) {
@@ -333,20 +459,87 @@ export function spatialPainter(scene: Scene, space: SpatialGeometry, frame: Fram
       )
     }
   }
-  function springEnds() {
+  function fastenings() {
     for (const s of springs)
       for (const joint of s.fixed ? [s.from] : [s.from, s.to]) {
         disk(project(joint), 3.5, '#eef7ff', '#365375', 1.25)
       }
+    function bearing(at: Vector3, fixed: boolean, r: number) {
+      const p = project(at)
+      if (fixed) {
+        line(
+          [
+            { x: p.x - r, y: p.y - r },
+            { x: p.x + r, y: p.y - r },
+          ],
+          '#42658a',
+          2.3,
+        )
+        for (let j = -1; j <= 1; j++) {
+          const x = p.x + j * r * 0.78
+          line(
+            [
+              { x, y: p.y - r },
+              { x: x + 3, y: p.y - r - 4 },
+            ],
+            '#6a87a5',
+            1,
+          )
+        }
+      }
+      disk(p, r, fixed ? '#c2d5eb' : '#9bdee0', '#214965', 1.4)
+      disk(p, r * 0.54, '#426387', '#ffffff', 1)
+      disk(p, r * 0.23, '#f8fbff')
+    }
+    for (const rope of ropes) {
+      rope.points.forEach((at, j) => {
+        const through = j > 0 && j < rope.points.length - 1
+        bearing(at, rope.fixed[j], through ? 7 : 4)
+      })
+    }
+    for (const joint of joints) {
+      if (joint.kind === 'hinge' && joint.axisA) {
+        const axis = joint.axisA,
+          other = joint.axisB ?? axis
+        const d = Math.max(10 / px, Math.min(32 / px, scale * 0.12))
+        const a = project(plus(joint.from, axis, d)),
+          b = project(plus(joint.to, other, -d))
+        const path = [a, project(joint.from), b]
+        line(path, ink, 9)
+        line(path, '#9abddc', 6.6)
+        line(path, '#ebf7ff', 1.7)
+        disk(a, 4, '#91bbdb', ink)
+        disk(b, 4, '#91bbdb', ink)
+      }
+      if (joint.kind === 'rod') bearing(joint.from, false, 5)
+      bearing(joint.to, joint.fixed, joint.kind === 'ball' ? 7 : 5.6)
+    }
   }
   function marks() {
+    for (const h of compressed) {
+      const path = projectAll([h.from, h.to])
+      line(path, '#fff4dd', 6)
+      line(path, '#e7800d', 3)
+      for (const p of path) disk(p, 2.5, '#ffb454', '#a65300')
+    }
     for (const hit of contacts) {
       const p = project(V(...hit.point))
       const impact = hit.mode === 'impact'
-      const color = impact ? '#dd6309' : '#008977'
+      const color = impact || hit.compression ? '#dd6309' : '#008977'
       disk(p, impact ? 6.5 : 4.5, '#fff', color, 1.6)
       disk(p, impact ? 3.3 : 2.1, color)
     }
   }
-  return { ground, body, springEnds, marks, contacts, springs, arrows: spatialArrows(scene, frame) }
+  return {
+    ground,
+    body,
+    fastenings,
+    marks,
+    contacts,
+    springs,
+    joints,
+    ropes,
+    compressed,
+    arrows: spatialArrows(scene, frame),
+  }
 }

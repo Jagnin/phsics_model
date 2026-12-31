@@ -16,15 +16,48 @@ export type XYZ = [number, number, number]
 export type Orientation = [number, number, number, number]
 export type Probe = { local: XYZ; radius: number }
 export interface Surface {
+  body?: string
+  thickness?: number
   id: string
-  kind: 'plane' | 'sphere' | 'cylinder' | 'paraboloid' | 'torus'
+  kind: 'plane' | 'sphere' | 'cylinder' | 'paraboloid' | 'torus' | 'mesh'
+  vertices?: XYZ[]
+  triangles?: XYZ[]
   origin: XYZ
   axis?: XYZ
   radius?: number
   majorRadius?: number
   inside?: boolean
 }
-export type Pair3 = { a: string; b: string; mu: number; muStatic?: number; restitution: number }
+export type Material3 = {
+  law: 'linear' | 'hertz'
+  stiffness: number
+  damping: number
+  maxCompression: number
+}
+export type Pair3 = {
+  a: string
+  b: string
+  mu: number
+  muStatic?: number
+  restitution: number
+  rollingResistance?: number
+  material?: Material3
+}
+export type Joint3 = {
+  id: string
+  kind: 'ball' | 'hinge' | 'rod'
+  a: string
+  b?: string
+  anchor?: XYZ
+  localA?: XYZ
+  localB?: XYZ
+  axisA?: XYZ
+  axisB?: XYZ
+  length?: number
+}
+export type RopePoint = { body?: string; local?: XYZ; anchor?: XYZ }
+export type Rope3 = { id: string; length: number; points: RopePoint[] }
+export type ConstraintImpulse = { id: string; body: string; point: XYZ; impulse: XYZ }
 export type Actuation = {
   id: string
   time: number
@@ -54,9 +87,13 @@ export interface SpatialContact {
   impulse?: XYZ
   slip: number
   slipRate?: number
+  compression?: number
+  rollingTorque?: XYZ
 }
 export interface Body {
-  solid?: 'sphere' | 'box' | 'cylinder'
+  solid?: 'sphere' | 'box' | 'cylinder' | 'polyhedron'
+  vertices?: XYZ[]
+  triangles?: XYZ[]
   center?: XYZ
   linear?: XYZ
   angular?: XYZ
@@ -181,6 +218,8 @@ export type Strike = {
   separation?: number
 }
 export interface Scene {
+  joints?: Joint3[]
+  ropes?: Rope3[]
   surfaces?: Surface[]
   pairs?: Pair3[]
   actuations?: Actuation[]
@@ -242,6 +281,7 @@ export interface State {
 }
 export interface Frame {
   spatialContacts?: SpatialContact[]
+  constraintImpulses?: ConstraintImpulse[]
   phase?: number
   t: number
   bodies: State[]

@@ -316,7 +316,12 @@ export function solveCone(
   function result(residual: number) {
     // Remove roundoff impulses on strictly separating contacts. The caller
     // may count every positive normal impulse as a distinct impact.
-    for (let i = 0; i < n; i += 3) if (x[i] <= accuracy && y[i] > accuracy) x.fill(0, i, i + 3)
+    for (let i = 0; i < n; i += 3) {
+      if (x[i] <= accuracy && y[i] > accuracy) x.fill(0, i, i + 3)
+      // A frictionless disk is exactly {0}. Project out QR roundoff
+      // before the independent residual check and the joint backsolve.
+      if (law[i / 3].cap === 0) x.fill(0, i + 1, i + 3)
+    }
     const lambda = Array.from(x, (p, i) => {
       let value = (p * unit) / scale[i]
       if (!Number.isFinite(value) || (value === 0 && p !== 0)) value = (p / scale[i]) * unit

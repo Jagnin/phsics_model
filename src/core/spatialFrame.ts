@@ -3,6 +3,8 @@ import { xyz, type Phase3 } from './spatialGeometry'
 import type { Frame, SpatialContact } from './types'
 import { guard } from './modBase'
 import { suffix } from './stageSchema'
+import { rigErrors } from './rig3'
+import { checkDepth } from './compliance'
 
 export function snapshot3(
   world: Space,
@@ -21,6 +23,9 @@ export function snapshot3(
     loss: world.loss,
     W: z.work,
     Q: z.heat,
+    Qr: z.qr ?? 0,
+    Qd: z.qd ?? 0,
+    Uc: d.Uc,
     impacts: world.impacts,
     px: p[0],
     py: p[1],
@@ -30,13 +35,24 @@ export function snapshot3(
     Hz: L[2],
   }
   const error =
-    Math.abs(d.energy - world.reference - z.work + z.heat + world.loss) /
+    Math.abs(d.energy - world.reference - z.work + z.heat + (z.qr ?? 0) + (z.qd ?? 0) + world.loss) /
     (1 + Math.abs(world.reference) + Math.abs(z.work) + d.K + Math.abs(d.U) + d.Us + z.heat + world.loss)
   guard(
     Number.isFinite(error) && error < 1e-5 && z.heat >= -1e-6,
     '能量收支未通过校验，可能存在过快的接触切换，请调整条件或缩短观察时长。',
   )
   world.maxError = Math.max(error, world.maxError)
+  world.maxRigError = Math.max(world.maxRigError, rigErrors(d.rig))
+  guard(world.maxRigError < 2e-6, '关节或绳长约束超出允许误差。请检查几何与初态。')
+  d.rig.ropes.forEach((l, i) => {
+    values['tension' + (i + 1)] = d.ropeForce[i]
+    values['slack' + (i + 1)] = Math.max(0, l.gap)
+    values['ropeJ' + (i + 1)] = world.lastRopeImpulse.get(i) ?? 0
+  })
+  d.jointForce.forEach((f, i) => {
+    values['jointF' + (i + 1)] = f.length()
+    values['jointM' + (i + 1)] = d.jointMoment[i].length()
+  })
   const bodies = z.b.map((b, i) => {
     const m = world.m[i],
       a = d.a[i],
@@ -99,28 +115,40 @@ export function snapshot3(
     }
   })
   const spatialContacts: SpatialContact[] = []
-  world.scene.pairs?.forEach((_, i) => {
+  world.scene.pairs?.forEach((pair, i) => {
     const k = i + 1
     const sites = d.contacts.filter((c) => c.index === i)
     const gap = Math.min(...sites.map((c) => c.gap))
-    world.penetration = Math.max(world.penetration, -gap)
-    guard(gap >= -2e-6, '出现接触穿透，请检查初始位置、半径、角速度与曲面方向。')
+    if (pair.material) {
+      sites.forEach(checkDepth)
+      values['compression' + k] = Math.max(0, -gap)
+      world.maxCompression = Math.max(world.maxCompression, -gap)
+    } else {
+      world.penetration = Math.max(world.penetration, -gap)
+      guard(gap >= -2e-6, '出现接触穿透，请检查初始位置、半径、角速度与曲面方向。')
+    }
     const loads = d.support.filter((l) => l.c.index === i && l.normal > 1e-9)
     values['N' + k] = loads.reduce((s, l) => s + l.normal, 0)
     values['f' + k] = loads.reduce((s, l) => s + l.tangent, 0)
     values['gap' + k] = gap
     values['slip' + k] = Math.max(0, ...loads.map((l) => l.c.vt.length()))
     values['count' + k] = loads.length
+    if (pair.rollingResistance !== undefined)
+      values['rollingM' + k] = loads.reduce((total, l) => total + l.torque.length(), 0)
     const [jn, jt] = world.lastImpulse.get(i) ?? [0, 0]
     values['Jn' + k] = jn
     values['Jt' + k] = jt
-    for (const l of loads) {
+    for (const l of pair.material
+      ? d.support.filter((l) => l.c.index === i && (l.normal > 1e-9 || l.c.gap < -1e-10))
+      : loads) {
       const slip = l.c.vt.length()
       spatialContacts.push({
         pair: i,
         point: xyz(l.c.point),
         normal: xyz(l.c.n),
         force: xyz(l.total),
+        ...(pair.material ? { compression: Math.max(0, -l.c.gap) } : {}),
+        ...(pair.rollingResistance ? { rollingTorque: xyz(l.torque) } : {}),
         mode: l.mode,
         slip,
         slipRate: slip > 1e-7 ? l.tangentRate.dot(l.c.vt) / slip : undefined,
@@ -132,5 +160,5 @@ export function snapshot3(
     values['e' + (i + 1)] = ext
   })
   if (impact) spatialContacts.push(...impact.hits)
-  return { t, phase, values, bodies, spatialContacts }
+  return { t, phase, values, bodies, spatialContacts, constraintImpulses: impact?.constraints }
 }

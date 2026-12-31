@@ -1,6 +1,7 @@
 import { bodyQdot, Space, sleep3, touch3, type Dynamics3 } from './spatialForces'
-import { geometry3, type Phase3 } from './spatialGeometry'
+import { geometry3, geometryCCD, type Phase3 } from './spatialGeometry'
 import { guard } from './modBase'
+import { checkDepth, compressionStep, tangentialSpin, deform } from './compliance'
 
 export function integrate3(world: Space, z: Phase3, initial: Dynamics3, limit: number) {
   const mode = initial.mode
@@ -16,6 +17,8 @@ export function integrate3(world: Space, z: Phase3, initial: Dynamics3, limit: n
       b: s.b.map((b, i) => ({ p: b.v, v: d.a[i], q: bodyQdot(d.w[i], b.q), L: d.tau[i] })),
       work: d.power,
       heat: d.heatRate,
+      qr: d.rollingRate,
+      qd: d.materialRate,
     }
   }
   const d0 = slope(z, initial)
@@ -24,11 +27,15 @@ export function integrate3(world: Space, z: Phase3, initial: Dynamics3, limit: n
       b: z.b.map((b) => ({ p: b.p.clone(), v: b.v.clone(), L: b.L.clone(), q: b.q.clone() })),
       heat: z.heat,
       work: z.work,
+      qr: z.qr ?? 0,
+      qd: z.qd ?? 0,
     }
     ds.forEach((d, k) => {
       const dt = h * (ds.length === 1 ? 1 : k === 0 || k === 3 ? 1 / 6 : 1 / 3)
       v.heat += d.heat * dt
       v.work += d.work * dt
+      v.qr! += (d.qr ?? 0) * dt
+      v.qd! += (d.qd ?? 0) * dt
       v.b.forEach((b, j) => {
         const a = d.b[j]
         b.p.addScaledVector(a.p, dt)
@@ -48,12 +55,42 @@ export function integrate3(world: Space, z: Phase3, initial: Dynamics3, limit: n
     return combine(h, d0, d1, d2, d3)
   }
   let dt = Math.min(limit, 1 / 96, 0.022 / Math.max(0.001, world.frequency))
+  for (const c of initial.support) if (c.c.pair.material) dt = Math.min(dt, compressionStep(world, z, c.c))
+  const constrained = initial.rig.joints.length || initial.rig.ropes.length
+  if (constrained) dt = Math.min(dt, 1 / 180)
+  function drifted(end: Phase3) {
+    // On a held row the exact drift obeys (D+15)²g=0. Compare the
+    // RK trial to that evolution instead of firing an artificial impulse.
+    const final = world.rig(end),
+      decay = Math.exp(-15 * dt)
+    const bad = (a: (typeof final.joints)[number], b: typeof a) => {
+      const rate = a.speed + 15 * a.gap
+      return (
+        Math.abs((a.speed - 15 * dt * rate) * decay - b.speed) > 3e-7 * dt + 2e-13 ||
+        Math.abs((a.gap + dt * rate) * decay - b.gap) > 2e-8 * dt + 2e-13
+      )
+    }
+    if (final.joints.some((b, i) => bad(initial.rig.joints[i], b))) return true
+    return final.ropes.some(
+      (b, i) =>
+        initial.ropeForce[i] > 1e-7 &&
+        bad(initial.rig.ropes[i], b) &&
+        world.evaluate(end, mode).ropeForce[i] > 1e-7,
+    )
+  }
   for (let i = 0; i < z.b.length; i++) {
     const spin = initial.w[i].length() + dt * initial.al[i].length()
     dt = Math.min(dt, 0.045 / Math.max(1, spin))
   }
   for (const load of initial.support)
     if (load.normal > 1e-8) {
+      if (
+        load.c.group?.hull ||
+        load.c.group?.panels ||
+        world.body[load.c.i].solid === 'box' ||
+        world.body[load.c.i].solid === 'polyhedron'
+      )
+        dt = Math.min(dt, 1 / 300)
       dt = Math.min(dt, 0.018 / Math.max(1, load.c.nd.length()))
       const { c, tangentRate } = load
       const speed = c.vt.length()
@@ -67,9 +104,37 @@ export function integrate3(world: Space, z: Phase3, initial: Dynamics3, limit: n
   // Do not average a discontinuous drop from static to kinetic friction
   // across a full RK step. Keep the left limit and approach it by subdivision.
   let end: Phase3
+  const pivots = new Set(
+    initial.support
+      .filter(
+        (l) =>
+          (l.c.group?.hull || l.c.group?.panels) &&
+          l.normal < 1e-7 &&
+          initial.support.some((a) => a.c.group === l.c.group && a.normal >= 1e-7),
+      )
+      .map((l) => l.c.group),
+  )
   for (;;) {
     brokeStatic = false
     end = at(dt)
+    // At lift-off the support normal may switch from the platform to
+    // the moving face within an RK stage. Resolve the onset of pivoting
+    // until the new edge's normal speed is below the impact tolerance.
+    if (
+      pivots.size &&
+      dt > 1e-5 &&
+      world
+        .contacts(end)
+        .some((c) => pivots.has(c.group) && Math.abs(c.gap) < 1e-5 && Math.abs(c.vn) > sleep3 * 0.5)
+    ) {
+      dt *= 0.5
+      continue
+    }
+    if (constrained && drifted(end)) {
+      guard(dt > 1e-9, '绳段或关节变化过快，当前精度无法可靠维持约束。')
+      dt *= 0.5
+      continue
+    }
     if (staticSites.length) checkStatic(world.evaluate(end, mode))
     if (!brokeStatic || dt <= 2e-9) break
     dt *= 0.5
@@ -86,7 +151,26 @@ export function integrate3(world: Space, z: Phase3, initial: Dynamics3, limit: n
   }
   initial.contacts.forEach((c, k) => {
     const r = last[k]
-    if (c.gap <= touch3 && c.vn <= sleep3) return
+    const mesh = world.sites[k]
+    if (mesh.ccd) {
+      const t = geometryCCD(mesh, z, end, at, (s) => world.spin(s), dt)
+      if (t !== undefined) next = Math.min(next, t)
+    }
+    if (c.pair.material && initial.mode.some((m) => m.site === k)) {
+      const probe = (s: Phase3) => geometry3(world.sites[k], s, world.spin(s))
+      if (c.vn < -1e-9 && r.vn >= 0)
+        next = Math.min(
+          next,
+          root((s) => -probe(s).vn),
+        )
+      if (c.gap < -1e-11 && r.gap >= 0)
+        next = Math.min(
+          next,
+          root((s) => -probe(s).gap),
+        )
+      return
+    }
+    if (mesh.ccd !== undefined || (c.gap <= touch3 && c.vn <= sleep3)) return
     const site = (s: Phase3) => geometry3(world.sites[k], s, world.spin(s))
     const gap = (s: Phase3) => site(s).gap
     let lo = 0,
@@ -103,21 +187,57 @@ export function integrate3(world: Space, z: Phase3, initial: Dynamics3, limit: n
     if (instant < next && site(at(instant)).vn < -sleep3) next = instant
   })
   let endHeld: Dynamics3 | undefined
+  if (initial.rig.ropes.length) {
+    const final = world.rig(end)
+    for (const rope of initial.rig.ropes) {
+      const i = rope.index
+      if (mode.taut?.includes(i)) {
+        if (initial.ropeForce[i] > 1e-7) {
+          endHeld ??= world.evaluate(end, mode)
+          if (endHeld.ropeForce[i] < 1e-10)
+            next = Math.min(
+              next,
+              root((s) => world.evaluate(s, mode).ropeForce[i] - 1e-10),
+            )
+        }
+      } else if (final.ropes[i].gap <= 0 && final.ropes[i].speed < -sleep3) {
+        next = Math.min(
+          next,
+          root((s) => world.rig(s).ropes[i].gap),
+        )
+      }
+    }
+  }
   for (const [idx, entry] of mode.entries()) {
     const { site, slip } = entry
+    if (entry.roll && initial.support[idx].normal > 1e-9) {
+      const dir = entry.roll
+      const projected = (s: Phase3) => {
+        const spin = world.spin(s)
+        return tangentialSpin(geometry3(world.sites[site], s, spin), spin)
+      }
+      if (projected(end).dot(dir) <= 0) {
+        const t = root((s) => projected(s).dot(dir))
+        next = Math.min(next, projected(at(t)).length() < sleep3 ? t : t / 2)
+      }
+    }
     if (
       slip &&
       initial.contacts[site].pair.mu &&
       initial.support[idx].normal > 1e-9 &&
       last[site].vt.dot(slip) <= 0
     ) {
-      const time = root((s) => geometry3(world.sites[site], s, world.spin(s)).vt.dot(slip))
-      const residual = geometry3(world.sites[site], at(time), world.spin(at(time))).vt.length()
+      const velocity = (s: Phase3) => {
+        const w = world.spin(s)
+        return deform(geometry3(world.sites[site], s, w), w).vt
+      }
+      const time = root((s) => velocity(s).dot(slip))
+      const residual = velocity(at(time)).length()
       // A turning slip vector need not pass through zero. Reduce that step
       // instead of introducing an artificial sticking impulse.
       next = Math.min(next, residual < sleep3 ? time : time / 2)
     }
-    if (initial.support[idx].normal > 1e-7) {
+    if (!initial.contacts[site].pair.material && initial.support[idx].normal > 1e-7) {
       endHeld ??= world.evaluate(end, mode)
       if (endHeld.support[idx].normal < 1e-10) {
         const t = root((s) => world.evaluate(s, mode).support[idx].normal - 1e-10)
@@ -127,14 +247,45 @@ export function integrate3(world: Space, z: Phase3, initial: Dynamics3, limit: n
   }
   guard(next > 1e-13 || limit < 1e-12, '接触事件过于密集，当前精度无法可靠区分。')
   const state = next === dt ? end : at(next)
+  if (world.scene.pairs?.some((p) => p.material)) world.contacts(state).forEach(checkDepth)
+  // A support polygon can shrink to an edge. Its remaining points may
+  // now occupy different slots. Match them geometrically before removing
+  // drift, never to a vacant slot or to an unrelated incoming face.
+  const held = initial.support.filter((l) => l.normal >= 1e-7 && !l.c.pair.material)
+  const correcting = held.filter((l) => !l.c.group?.hull && !l.c.group?.panels).map((l) => l.site)
+  const faces = held.filter((l) => l.c.group?.hull || l.c.group?.panels)
+  if (faces.length) {
+    const after = world.contacts(state)
+    const matches: { from: number; to: number; distance: number }[] = []
+    for (const l of faces) {
+      const p = l.c
+      const moved = p.point
+        .clone()
+        .sub(z.b[p.i].p)
+        .applyQuaternion(z.b[p.i].q.clone().conjugate())
+        .applyQuaternion(state.b[p.i].q)
+        .add(state.b[p.i].p)
+      const radius = 1e-6 + 2 * next * (p.u.length() + next * (1 + initial.a[p.i].length()))
+      after.forEach((c, k) => {
+        if (c.group !== p.group || Math.abs(c.gap) > 1e-7 || c.n.dot(p.n) < 0.99) return
+        const distance = moved.distanceTo(c.point)
+        if (distance < radius) matches.push({ from: l.site, to: k, distance })
+      })
+    }
+    const used = new Set<number>()
+    for (const m of matches.sort((a, b) => a.distance - b.distance)) {
+      if (used.has(m.from) || correcting.includes(m.to)) continue
+      used.add(m.from)
+      correcting.push(m.to)
+    }
+  }
   // Remove accumulated integration drift only on continuing constraints.
   // Correct a tiny residual velocity by an equal/opposite contact impulse;
   // never turn a macroscopic closing or separating motion into support.
   for (let sweep = 0; sweep < 4; sweep++) {
     let adjusted = false
-    for (const l of initial.support) {
-      if (l.normal < 1e-7) continue
-      const c = geometry3(world.sites[l.site], state, world.spin(state))
+    for (const site of correcting) {
+      const c = geometry3(world.sites[site], state, world.spin(state))
       if (Math.abs(c.gap) > 1e-7 || Math.abs(c.vn) > 1e-6) continue
       const stationary = !!(c.pair.muStatic || c.pair.mu) && c.vt.length() <= sleep3
       for (const dir of stationary ? c.axes : [c.n]) {

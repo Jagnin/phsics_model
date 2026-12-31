@@ -39,7 +39,8 @@ function Conditions({ item }: { item: object }) {
     <div className="conditions">
       {Object.entries(item).map(([key, v]) => {
         if (typeof v !== 'number' || !quantities[key]) return null
-        const [label, symbol, unit] = quantities[key]
+        const [label, symbol, defaultUnit] = quantities[key]
+        const unit = key === 'stiffness' && 'law' in item && item.law === 'hertz' ? 'N/m¹·⁵' : defaultUnit
         return (
           <div key={key}>
             <span>
@@ -68,6 +69,19 @@ export default function Analysis({ scene, result, edit, index, seek }: Props) {
     live = !!frame
   const phase = frame?.phase
   const spatial = scene.domain === 'spatial'
+  const losses = spatial && scene.pairs?.some((p) => p.material || p.rollingResistance)
+  const preciseTime = spatial && (losses || scene.ropes?.length)
+  function showDerivation(button: HTMLButtonElement) {
+    const region = button.closest('.analysis-body')
+    if (!region || !stage) return
+    const idx = steps.findIndex((s) => s.time === stage.start && s.title === stage.label)
+    const target = region.querySelectorAll<HTMLElement>('.steps > section')[idx]
+    if (!target) return
+    setActive(idx)
+    if (region.scrollHeight > region.clientHeight + 1) {
+      region.scrollTop += target.getBoundingClientRect().top - region.getBoundingClientRect().top - 10
+    } else target.scrollIntoView({ block: 'center' })
+  }
   const reading = (x: number, digits = 3) =>
     spatial && x !== 0 && Math.abs(x) < 1e-12 ? '≈0' : fmt(x, digits)
   const showSpin = spatial || (scene.domain === 'mechanism' && scene.bodies.some((p) => p.shape || p.inertia))
@@ -128,6 +142,11 @@ export default function Analysis({ scene, result, edit, index, seek }: Props) {
         {stage && tab !== '数据图表' && (
           <div className="phase-data">
             <strong>
+              {spatial && tab === '分步解析' && (
+                <button className="jump-derivation" onClick={(e) => showDerivation(e.currentTarget)}>
+                  查看本段推导
+                </button>
+              )}
               阶段 {phase! + 1} · {stage.label}
             </strong>
             <table aria-label="当前各物体状态">
@@ -163,6 +182,30 @@ export default function Analysis({ scene, result, edit, index, seek }: Props) {
                 : 'v（m/s）与 a（m/s²）沿轨带符号，其余取质心运动大小'}
               {scene.bodies.some((b) => b.shape || b.inertia) && '。ω（rad/s）逆时针为正'}
             </small>
+            {spatial && !!(scene.ropes?.length || scene.joints?.length) && (
+              <div className="contact-live">
+                {scene.ropes?.map((r, i) => (
+                  <div key={r.id}>
+                    <b>{r.id} · 轻绳</b>
+                    <span>
+                      张力 {reading(frame.values['tension' + (i + 1)])} N · 余长{' '}
+                      {reading(frame.values['slack' + (i + 1)])} m
+                    </span>
+                  </div>
+                ))}
+                {scene.joints?.map((j, i) => (
+                  <div key={j.id}>
+                    <b>
+                      {j.id} · {{ hinge: '铰链', ball: '球铰', rod: '连杆' }[j.kind]}
+                    </b>
+                    <span>
+                      反力 {reading(frame.values['jointF' + (i + 1)])} N{' '}
+                      {j.kind === 'hinge' && ' · 力偶 ' + reading(frame.values['jointM' + (i + 1)]) + ' N·m'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
             {spatial && frame.spatialContacts?.length ? (
               <div className="contact-live">
                 {frame.spatialContacts.map((c, i) => {
@@ -184,15 +227,36 @@ export default function Analysis({ scene, result, edit, index, seek }: Props) {
                       </b>
                       <span>
                         法向 {fmt(N)} · 切向 {fmt(shear < 1e-10 ? 0 : shear)} {c.impulse ? 'N·s' : 'N'}
+                        {c.compression !== undefined && ' · 压缩 ' + reading(c.compression * 1000) + ' mm'}
+                        {c.rollingTorque && ' · 滚阻 ' + reading(Math.hypot(...c.rollingTorque)) + ' N·m'}
                       </span>
                     </div>
                   )
                 })}
                 {frame.spatialContacts.some(
-                  (c) => c.impulse && scene.bodies.some((b) => b.id === scene.pairs![c.pair].b),
+                  (c) =>
+                    c.impulse &&
+                    (scene.bodies.some((b) => b.id === scene.pairs![c.pair].b) ||
+                      scene.surfaces?.some((s) => s.id === scene.pairs![c.pair].b && s.body)),
                 ) && <small>碰撞箭头指向每对中前一物体所受冲量的方向，后一物体所受冲量相反。</small>}
               </div>
             ) : null}
+            {losses && (
+              <div className="energy-strip" aria-label="当前帧能量">
+                <span>
+                  系统动能<b>{reading(frame.values.Ktotal, 4)} J</b>
+                </span>
+                <span>
+                  接触储能<b>{reading(frame.values.Uc, 4)} J</b>
+                </span>
+                <span title="摩擦热、滚阻、材料阻尼和瞬时冲击的损失总和">
+                  累计耗散
+                  <b>
+                    {reading(frame.values.Q + frame.values.Qr + frame.values.Qd + frame.values.loss, 4)} J
+                  </b>
+                </span>
+              </div>
+            )}
           </div>
         )}
         {tab === '分步解析' ? (
@@ -208,7 +272,7 @@ export default function Analysis({ scene, result, edit, index, seek }: Props) {
                     <span className="number">{n + 1}</span>
                     <strong>{step.title}</strong>
                     {live && step.time !== undefined && (
-                      <small title="跳转到对应时刻">{fmt(step.time)} s</small>
+                      <small title="跳转到对应时刻">{fmt(step.time, preciseTime ? 5 : 3)} s</small>
                     )}
                   </button>
                   <p>{step.text}</p>
@@ -244,7 +308,9 @@ export default function Analysis({ scene, result, edit, index, seek }: Props) {
               <div key={b.id} className="object">
                 <h4>
                   {b.id} {b.motion && '· ' + { pin: '定轴', path: '轨道', plane: '平面' }[b.motion]}
-                  {b.solid && ' · ' + { sphere: '实心球', box: '长方体', cylinder: '圆柱' }[b.solid]}
+                  {b.solid &&
+                    ' · ' +
+                      { sphere: '实心球', box: '长方体', cylinder: '圆柱', polyhedron: '凸多面体' }[b.solid]}
                   {b.shape &&
                     ' · ' + { disk: '圆盘', ring: '薄环', rod: '均匀杆', sphere: '实心球' }[b.shape]}
                   {b.rolling && ' · 纯滚动'}
@@ -262,7 +328,7 @@ export default function Analysis({ scene, result, edit, index, seek }: Props) {
                     {Object.entries(b).map(
                       ([k, v]) =>
                         Array.isArray(v) &&
-                        k !== 'probes' && (
+                        !['probes', 'vertices', 'triangles'].includes(k) && (
                           <div key={k}>
                             <span>{k === 'quaternion' ? '初始姿态' : (quantities[k]?.[0] ?? k)}</span>
                             <b>
@@ -270,6 +336,11 @@ export default function Analysis({ scene, result, edit, index, seek }: Props) {
                             </b>
                           </div>
                         ),
+                    )}
+                    {b.vertices && (
+                      <p>
+                        {b.vertices.length} 个顶点 · {b.triangles!.length} 个三角面
+                      </p>
                     )}
                     {b.probes?.map((p, i) => (
                       <div key={i}>
@@ -299,12 +370,15 @@ export default function Analysis({ scene, result, edit, index, seek }: Props) {
                       cylinder: '圆柱面',
                       paraboloid: '旋转抛物面',
                       torus: '环面',
+                      mesh: '三角网格',
                     }[s.kind]
                   }
                   {s.inside ? '内侧' : ''}
                 </h4>
                 <p className="explain">
-                  基准点 {tuple(s.origin)} m {s.axis && ' · 轴向 ' + tuple(s.axis)}
+                  {s.body ? s.body + ' 局部基准点' : '基准点'} {tuple(s.origin)} m{' '}
+                  {s.axis && ' · 轴向 ' + tuple(s.axis)}
+                  {s.vertices && ' · ' + s.vertices.length + ' 个顶点 · ' + s.triangles!.length + ' 个三角面'}
                 </p>
                 <Conditions item={s} />
               </div>
@@ -315,6 +389,41 @@ export default function Analysis({ scene, result, edit, index, seek }: Props) {
                   接触 {i + 1} · {p.a} ↔ {p.b}
                 </h4>
                 <Conditions item={p} />
+                {p.material && (
+                  <>
+                    <p className="explain">
+                      {p.material.law === 'linear' ? '线性压缩' : '赫兹接触'} · 单侧阻尼
+                    </p>
+                    <Conditions item={p.material} />
+                  </>
+                )}
+              </div>
+            ))}
+            {scene.ropes?.map((r) => (
+              <div className="object" key={r.id}>
+                <h4>
+                  {r.id} · 轻绳 {r.length} m
+                </h4>
+                <p className="explain">
+                  {r.points
+                    .map((p) =>
+                      p.body ? p.body + ' ' + tuple(p.local ?? [0, 0, 0]) : '固定 ' + tuple(p.anchor!),
+                    )
+                    .join(' → ')}
+                </p>
+              </div>
+            ))}
+            {scene.joints?.map((j) => (
+              <div className="object" key={j.id}>
+                <h4>
+                  {j.id} · {{ hinge: '铰链', ball: '球铰', rod: '定长连杆' }[j.kind]}{' '}
+                  {j.length && j.length + ' m'}
+                </h4>
+                <p className="explain">
+                  {j.a} {tuple(j.localA ?? [0, 0, 0])} ↔{' '}
+                  {j.b ? j.b + ' ' + tuple(j.localB ?? [0, 0, 0]) : '固定 ' + tuple(j.anchor!)}{' '}
+                  {j.axisA && ' · 轴 ' + tuple(j.axisA) + ' / ' + tuple(j.axisB!)}
+                </p>
               </div>
             ))}
             {scene.springs?.map((l) => (

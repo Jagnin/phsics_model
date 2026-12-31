@@ -2,7 +2,7 @@
 
 给中国初高中学生使用的本机物理解题与三维实验工作台。输入题目，核对已知量和约束，查看解题步骤，再改变一个参数观察结果。预设模型只保存条件，实时计算与学生新建模型走同一条路径。
 
-![实心球在旋转抛物面上从滑动转入滚动，右侧为接触读数和分步解析](docs/spatial.png)
+![铰接网槽受双侧冲量后转动，右侧为关节和每个接触点的读数](docs/mesh-tray.png)
 
 ## 运行
 
@@ -26,7 +26,23 @@ npm.cmd run dev
 
 用初末速度平均值验算，初速度应为 2 m/s，加速度应为 2 m/s²。对于两个正时间根等多解情况，程序会要求补充条件。
 
+## 第五阶段 · 综合接触
+
+打开「模型库 → 综合接触」。14 个新实验共用空间求解器。试着改变一个量，观察接触次序、关节反力和能量的变化。
+
+1. **球撞铰杆，松绳在回弹中绷紧**。球压缩后开始回弹，连接横杆右端的绳此时拉直，横杆速度突变，球又压缩一次。把绳长从 4.42 m 改成 4.55 m，绷紧会移到分离之后，第二个峰随之消失。
+2. **双面冲击带动铰接网槽**。两个接触点同时向槽壁传递冲量。点击碰撞阶段，查看支架的角速度、球的反弹速度，并旋转相机观察冲量方向。另有「四棱锥撞击自由平台」，无需手工指定接触点。
+3. **弹性球的压缩与回弹**。点「压缩极值」查看实测帧。刚度从 2500 改至 10000 N/m，压缩量从 40 mm 减至 20 mm，峰值压力从 100 N 增至 200 N。点击「查看本段推导」核对代入过程。
+4. **滚阻使球停下**。查看速度、角速度和滚阻耗散。模型按每点压力与滚阻力臂限制阻力矩。也可在「反推参数」用行程 0.7 m 和区间 0.016 至 0.03 m 反求滚阻力臂。
+5. **双滑板落入自由网槽**。两张网格都随载体运动。滑板四角同时与折槽碰撞，滑架反弹，槽架向下运动。把板厚从 0.10 m 增至 0.20 m，碰撞会从 0.500 s 提前到 0.475 s。忽略重力且质量不变，反弹速度保持 0.4 m/s。
+
+在「新题求解 → 手动搭建空间模型」添加固定或随动网格，可从本地 OBJ 导入，编辑三角面、关节、绳路与弹簧。文字入口的适用范围见[离线输入说明](docs/spatial-input.md)。物理模型、适用边界与可粘贴的案例见[约束与材料](docs/coupled.md)、[三角网格与多面体](docs/mesh.md)。
+
+![材料接触峰值，球被局部压缩，场景、能量和方程读数对应](docs/compression.png)
+
 ## 第四阶段 · 空间力学
+
+![实心球在旋转抛物面上从滑动转入滚动，右侧为接触读数和分步解析](docs/spatial.png)
 
 打开「模型库 → 空间力学」，先试以下三道题。它们用同一套空间刚体、接触、弹簧和定时作用方程，改动参数会重新定位事件。
 
@@ -34,7 +50,7 @@ npm.cmd run dev
 2. **双球错位撞击自由长方体**。两球于 0.5 s 同时接触。选择碰撞阶段，转动相机，查看带编号的冲量和 C 绕 z 轴的角速度。模型可交换接触对顺序，冲量按各自的力臂联立计算。
 3. **环形管道中的恒高绕行**。光滑管内球心高度保持 −0.8 m，管壁支持力为 12.5 N。把动摩擦因数增加到 0.2，查看下滑、转动与摩擦生热。
 
-在「新题求解 → 滑滚例题」可用本地文字规则建模。也可以点「手动搭建空间模型」，增删刚体、曲面、接触或定时作用，用 JSON 补充偏心弹簧和自定义探针。详见[空间输入说明](docs/spatial-input.md)、[建模与验算](docs/spatial.md)和[多点摩擦算法](docs/friction-cone.md)。
+在「新题求解 → 滑滚例题」可用本地文字规则建模。也可以点「手动搭建空间模型」，增删刚体、曲面、接触或定时作用，在表单里设置偏心弹簧，或用 JSON 补充自定义探针。详见[空间输入说明](docs/spatial-input.md)、[建模与验算](docs/spatial.md)和[多点摩擦算法](docs/friction-cone.md)。
 
 ![方块与水平面四点同时接触，场景箭头与逐点读数对应](docs/impact.png)
 
@@ -75,7 +91,9 @@ npm.cmd run dev
 | --- | --- | --- |
 | [力学运动与约束](docs/dynamics.md) | 直线运动、抛体、牛顿定律、动静摩擦、弹簧、定滑轮、多体轻绳、功率、能量与动量 | 质点、分段直轨、分段恒定外力，连接几何需明确 |
 | [多阶段直轨力学](docs/stages.md) | 松绳与绷紧、剪绳、传送带、冲量、转轨、离台、连续正碰、接触推挤、分离和粘连 | dynamics 模型仅处理已声明的共线接触对和同一系统单点冲击 |
-| [空间刚体](docs/spatial.md) | 三轴转动、偏心冲量和弹簧、多点粗糙碰撞、持续接触、滑动与无滑动滚动切换、平面、球面、圆柱面、环面及旋转抛物面 | 只计算声明的接触对。部分非球形组合需局部探针。未实现任意网格、形变碰撞、滚动阻力或空间绳路 |
+| [空间刚体](docs/spatial.md) | 三轴转动、偏心冲量和弹簧、多点粗糙碰撞、持续接触、滑动与无滑动滚动切换、平面、球面、圆柱面、环面及旋转抛物面 | 只计算声明的接触对。部分非球形组合需局部探针。三维矢量和姿态必须自洽 |
+| [网格与凸体](docs/mesh.md) | 固定及随刚体运动的三角网格、球与多面体、凸壳间接触、面与棱的多点冲击 | 每个网格至多 2048 个三角面。双网格互撞时，一张为有板厚的随动网格，另一张为零厚度网格 |
+| [材料、滚阻与空间约束](docs/coupled.md) | 线性和赫兹法向压缩、阻尼、滚阻、球铰、铰链、定长杆、可松弛多段绳路 | 形变要求至少一侧是球或球端，未求内部应力。导向点无摩擦、半径忽略不计 |
 | [曲轨与刚体系统](docs/mechanism.md) | 分段圆弧与缓和曲线、非匀速圆周、脱离、动态动滑轮、卷筒、平面刚体、纯滚动、多点光滑冲击、偏心碰撞及自由圆形刚体多点粗糙冲击 | 接触点与传动倍率需明确，绳路为示意。平面粗糙冲击不支持带传动的碰撞组或持续受压 |
 | [匀变速反求](docs/inverse.md) | 初速度、末速度、加速度、位移和时间间的反求与回代 | 单物体水平直线，至少三个独立条件 |
 | [其余力学](docs/modules.md) | 一维正碰、匀速圆周、万有引力圆轨道、轻杆平衡、滑轮组匀速提升、水平压强和直棱柱浮沉 | 各有专用模型。尚未实现非圆引力轨道和流体动力学 |
@@ -96,6 +114,8 @@ npm.cmd run dev
 | [stages.ts](src/core/stages.ts)、[triggers.ts](src/core/triggers.ts)、[transition.ts](src/core/transition.ts) | 搜索最近事件，处理瞬时冲量和连接变化，以新约束继续求解。对照事件两侧检查状态和能量 |
 | [mechanism.ts](src/core/mechanism.ts)、[machine.ts](src/core/machine.ts)、[track.ts](src/core/track.ts)、[constraintKernel.ts](src/core/constraintKernel.ts) | 从有向弧长、平面坐标和转角组装约束，联立求解加速度与冲量，定位接缝、脱轨、绳绷紧和碰撞 |
 | [spatial.ts](src/core/spatial.ts)、[spatialGeometry.ts](src/core/spatialGeometry.ts)、[spatialForces.ts](src/core/spatialForces.ts)、[spatialStep.ts](src/core/spatialStep.ts) | 维护空间姿态，计算几何距离、活动接触与滑滚事件。碰撞与持续接触共用[摩擦求解核](src/core/frictionCone.ts) |
+| [rig3.ts](src/core/rig3.ts)、[contactSystem.ts](src/core/contactSystem.ts)、[compliance.ts](src/core/compliance.ts) | 计算空间连接与材料响应，将关节反力、绳张力、接触摩擦和滚阻联立 |
+| [meshShape.ts](src/core/meshShape.ts)、[meshSat.ts](src/core/meshSat.ts)、[meshContact.ts](src/core/meshContact.ts) | 网格拓扑、包围盒、分离轴、接触流形与步内碰撞定位 |
 | [fit.ts](src/core/fit.ts)、[fit.worker.ts](src/fit.worker.ts) | 在本地后台线程反复调用同一正向求解器，搜索单个未知量并回代 |
 | [场景几何与绘制](src/scene/)、[二维图示](src/core/ModuleDiagram.tsx) | Three.js 向量与 Canvas 软件投影绘制三维几何，静态图使用 SVG。图表、播放头、矢量和实时量共享帧索引 |
 | [界面](src/App.tsx) | React、TypeScript、Vite 和 KaTeX。本地状态管理参数、时间、视角和解题历史 |
@@ -106,7 +126,7 @@ npm.cmd run dev
 
 [逐项实测记录](docs/verification.md) ｜ [下一阶段清单](docs/roadmap.md)
 
-当前有 59 个交互示例，其中 16 个属于空间力学、13 个属于进阶力学。第四阶段新增[空间力学专项验算](tests/spatialPhysics.test.ts)、[摩擦接触核测试](tests/frictionCone.test.ts)、[平面粗糙碰撞](tests/planarRough.test.ts)、[文字提取](tests/parseSpatial.test.ts)、[视图几何](tests/spatialView.test.ts)和[交互回归](e2e/spatialLab.spec.ts)。题库与测试分开维护。[基础动力学测试](tests/dynamics.test.ts)包含 34 道独立验算的有解题。第三阶段另有[组合系统与极端条件](tests/mechanicsStress.test.ts)、[多阶段解析验算与参数扫描](tests/advanced.test.ts)、[中文解析与拒算](tests/parseMechanism.test.ts)、[渲染几何](tests/mechanismView.test.ts)和[浏览器操作](e2e/)。逐项报告把协议、拒算、边界与界面检查也计入总数。
+当前有 73 个交互示例，其中 30 个属于空间力学、13 个属于进阶力学。第五阶段可查[独立综合验算](tests/coupledPhysics.test.ts)、[网格测试](tests/meshGeometry.test.ts)、[随动网格测试](tests/meshCarrier.test.ts)、[双网格测试](tests/meshPair.test.ts)及[组合交互测试](e2e/coupledLab.spec.ts)。第四阶段新增[空间力学专项验算](tests/spatialPhysics.test.ts)、[摩擦接触核测试](tests/frictionCone.test.ts)、[平面粗糙碰撞](tests/planarRough.test.ts)、[文字提取](tests/parseSpatial.test.ts)、[视图几何](tests/spatialView.test.ts)和[交互回归](e2e/spatialLab.spec.ts)。题库与测试分开维护。[基础动力学测试](tests/dynamics.test.ts)包含 34 道独立验算的有解题。第三阶段另有[组合系统与极端条件](tests/mechanicsStress.test.ts)、[多阶段解析验算与参数扫描](tests/advanced.test.ts)、[中文解析与拒算](tests/parseMechanism.test.ts)、[渲染几何](tests/mechanismView.test.ts)和[浏览器操作](e2e/)。逐项报告把协议、拒算、边界与界面检查也计入总数。
 
 ```powershell
 npm.cmd test

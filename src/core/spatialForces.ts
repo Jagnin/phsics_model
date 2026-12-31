@@ -1,5 +1,5 @@
 import { Vector3 as V, Quaternion as Q } from 'three'
-import type { Scene, Force, SpatialContact, Actuation, XYZ } from './types'
+import type { Scene, Force, SpatialContact, Actuation, XYZ, ConstraintImpulse } from './types'
 import { guard } from './modBase'
 import { moments } from './spatialSchema'
 import {
@@ -13,25 +13,22 @@ import {
   type Phase3,
   type Patch3,
 } from './spatialGeometry'
-import { solveCone, type ConeContact } from './frictionCone'
+import { rigAt, rigDemand, checkInitial, type RigState } from './rig3'
+import { contactSystem, type ContactInput } from './contactSystem'
+import { pressureAt, deform, tangentialSpin } from './compliance'
 
 export const touch3 = 2e-8
 export const sleep3 = 3e-7
 export interface ContactMode {
   site: number
   slip?: V
+  roll?: V
 }
-interface End {
-  index: number
-  d: V
-  t: V
-  response: V
-}
+export type Modes = ContactMode[] & { taut?: number[] }
 export function bodyQdot(w: V, q: Q) {
   return new Q(w.x / 2, w.y / 2, w.z / 2, 0).multiply(q)
 }
 const axesOf = (x: V, c: Patch3) => c.axes.map((a) => a.dot(x))
-const toWorld = (c: Patch3, d: number[]) => c.axes.reduce((v, a, j) => v.addScaledVector(a, d[j]), new V())
 export class Space {
   readonly I: V[]
   readonly sites: ReturnType<typeof makeSites>
@@ -41,6 +38,9 @@ export class Space {
   readonly start: Phase3
   readonly frequency: number
   readonly ids: Map<string, number>
+  maxRigError = 0
+  maxCompression = 0
+  lastRopeImpulse = new Map<number, number>()
   loss = 0
   impacts = 0
   maxError = 0
@@ -58,6 +58,7 @@ export class Space {
     this.start = { b: this.body.map(initial), work: 0, heat: 0 }
     this.sites = makeSites(scene)
     this.ids = new Map(this.body.map((b, i) => [b.id, i]))
+    checkInitial(this.rig(this.start))
     let k = 0
     for (const l of scene.springs ?? []) {
       for (const [id, local] of [
@@ -78,53 +79,49 @@ export class Space {
     return z.b.map((b, i) => this.inverse(z, i, b.L))
   }
   contacts(z: Phase3, w = this.spin(z)) {
-    return this.sites.map((s) => geometry3(s, z, w))
+    return this.sites.map((s) => deform(geometry3(s, z, w), w))
+  }
+  rig(z: Phase3, w = this.spin(z)) {
+    return rigAt(this.scene, this.ids, z, w)
+  }
+  closing(z: Phase3) {
+    const rig = this.rig(z)
+    return (
+      rig.ropes.some((r) => r.gap <= touch3 && r.speed < -sleep3) ||
+      rig.joints.some((r) => Math.abs(r.speed) > sleep3) ||
+      this.contacts(z).some((c) => !c.pair.material && c.gap <= touch3 && c.vn < -sleep3)
+    )
   }
   kinetic(z: Phase3) {
     return z.b.reduce((a, b, i) => a + (this.m[i] * b.v.lengthSq() + this.inverse(z, i, b.L).dot(b.L)) / 2, 0)
   }
-  /** The same Jacobian and inverse mass response act on velocities (impacts)
-   * and on their time derivatives (sustained contacts), including off-axis sites. */
-  coupled(z: Phase3, patches: Patch3[], free: number[], laws: ConeContact[]) {
-    if (!patches.length) return []
-    guard(patches.length <= 16, '同时接触点超过 16 个，请简化接触几何。')
-    const rows = patches.flatMap((c) =>
-      c.axes.map((d) => {
-        const end = (i: number, r: V, D: V): End => {
-          const t = cross(r, D)
-          return { index: i, d: D, t, response: this.inverse(z, i, t) }
-        }
-        const row = [end(c.i, c.ra, d)]
-        if (c.j >= 0) row.push(end(c.j, c.rb, d.clone().negate()))
-        return row
-      }),
-    )
-    const W = rows.map((row) =>
-      rows.map((other) => {
-        let x = 0
-        for (const a of row)
-          for (const b of other)
-            if (a.index === b.index) x += a.d.dot(b.d) / this.m[a.index] + a.t.dot(b.response)
-        return x
-      }),
-    )
-    const { lambda, residual } = solveCone(W, free, laws)
-    this.residual = Math.max(this.residual, residual)
-    return patches.map((c, i) => {
-      const l = lambda.slice(3 * i, 3 * i + 3)
-      return { total: toWorld(c, l), normal: l[0], tangent: Math.hypot(l[1], l[2]) }
-    })
-  }
-  evaluate(z: Phase3, hold?: ContactMode[]) {
+  evaluate(z: Phase3, hold?: Modes) {
     const w = this.spin(z),
-      contacts = this.contacts(z, w)
-    const mode =
+      contacts = this.contacts(z, w),
+      rig = this.rig(z, w)
+    const selected: RigState = {
+      joints: rig.joints,
+      ropes: hold?.taut
+        ? hold.taut.map((i) => rig.ropes[i])
+        : rig.ropes.filter((r) => r.gap <= touch3 && Math.abs(r.speed) <= sleep3),
+    }
+    const mode: Modes =
       hold ??
-      contacts.flatMap((c, site): ContactMode[] =>
-        c.gap <= touch3 && Math.abs(c.vn) <= sleep3
-          ? [{ site, slip: c.vt.length() > sleep3 ? c.vt : undefined }]
-          : [],
-      )
+      contacts.flatMap((c, site): ContactMode[] => {
+        const on = c.pair.material
+          ? c.gap < -1e-11 || (c.gap <= 1e-10 && c.vn <= 1e-11)
+          : c.gap <= touch3 && Math.abs(c.vn) <= sleep3
+        if (!on) return []
+        const omega = c.pair.rollingResistance ? tangentialSpin(c, w) : undefined
+        return [
+          {
+            site,
+            slip: c.vt.length() > sleep3 ? c.vt : undefined,
+            roll: omega && omega.length() > sleep3 ? omega : undefined,
+          },
+        ]
+      })
+    if (!hold) mode.taut = selected.ropes.map((r) => r.index)
     const a = z.b.map(() => new V()),
       tau = z.b.map(() => new V()),
       forces: Force[][] = z.b.map(() => [])
@@ -173,39 +170,92 @@ export class Space {
         return { ext, T }
       }) ?? []
     const alpha = () => tau.map((t, i) => this.inverse(z, i, t.clone().sub(cross(w[i], z.b[i].L))))
-    const freeAlpha = alpha()
     const patches = mode.map((m) => contacts[m.site])
-    const free: number[] = [],
-      laws: ConeContact[] = []
-    patches.forEach((c, i) => {
+    let Uc = 0,
+      materialRate = 0,
+      rollingRate = 0
+    const pressure = patches.map((c) => {
+      if (!c.pair.material) return undefined
+      const p = pressureAt(c)
+      Uc += p.stored
+      materialRate += p.dissipated
+      const f = c.n.clone().multiplyScalar(p.force)
+      apply(c.i, f, '接触力', c.ra)
+      apply(c.j, f.clone().negate(), '接触力', c.rb)
+      return p.force
+    })
+    const freeAlpha = alpha()
+    const input: ContactInput[] = patches.map((c, i) => {
       const { i: A, j: B, pair } = c
       const r = c.bias
         .clone()
         .addScaledVector(a[A], 1 / this.m[A])
         .add(cross(freeAlpha[A], c.ra))
       if (B >= 0) r.addScaledVector(a[B], -1 / this.m[B]).sub(cross(freeAlpha[B], c.rb))
-      const u = axesOf(r, c)
-      u[0] += c.nd.dot(c.u)
-      free.push(...u)
-      const before = mode[i].slip
-      // Keep the incoming branch through integration trials crossing zero.
-      // The accepted step will be shortened at the first slip reversal.
-      const slip = before && (before.dot(c.vt) > 0 && c.vt.length() > 1e-10 ? c.vt : before)
-      laws.push({
-        mu: pair.mu,
-        staticMu: pair.muStatic,
-        slide: slip ? [c.axes[1].dot(slip), c.axes[2].dot(slip)] : undefined,
-      })
+      const free = axesOf(r, c)
+      free[0] += c.nd.dot(c.u)
+      const branch = (before: V | undefined, current: V): [number, number] | undefined => {
+        if (!before) return
+        const dir = before.dot(current) > 0 && current.length() > 1e-10 ? current : before
+        return [c.axes[1].dot(dir), c.axes[2].dot(dir)]
+      }
+      let roll: ContactInput['roll']
+      if (pair.rollingResistance) {
+        const rel = w[A].clone(),
+          rate = freeAlpha[A].clone()
+        if (B >= 0) {
+          rel.sub(w[B])
+          rate.sub(freeAlpha[B])
+        }
+        rate.addScaledVector(c.nd, -c.n.dot(rel))
+        roll = { rate: axesOf(rate, c).slice(1), slide: branch(mode[i].roll, tangentialSpin(c, w)) }
+      }
+      return {
+        c,
+        free,
+        roll,
+        pressure: pressure[i],
+        law: { mu: pair.mu, staticMu: pair.muStatic, slide: branch(mode[i].slip, c.vt) },
+      }
     })
-    const loads = this.coupled(z, patches, free, laws)
-    loads.forEach(({ total }, k) => {
+    const links = [...selected.joints, ...selected.ropes]
+    const { loads, reactions } = contactSystem(
+      this,
+      z,
+      input,
+      selected,
+      links.map((r) => rigDemand(r, a, this.m, freeAlpha)),
+    )
+    const ropeForce = rig.ropes.map(() => 0)
+    const jointForce = this.scene.joints?.map(() => new V()) ?? [],
+      jointMoment = jointForce.map(() => new V())
+    links.forEach((r, k) => {
+      const h = reactions[k]
+      if (r.kind === 'rope') ropeForce[r.index] = h
+      if (r.kind === 'joint') jointForce[r.index].addScaledVector(r.row[0].d, h)
+      if (r.kind === 'axis') jointMoment[r.index].addScaledVector(r.row[0].t, h)
+      for (const e of r.row) {
+        if (r.kind === 'axis') tau[e.index].addScaledVector(e.t, h)
+        else if (r.kind === 'rope') apply(e.index, e.d.clone().multiplyScalar(h), 'T', e.arm)
+      }
+    })
+    jointForce.forEach((f, index) => {
+      const row = selected.joints.find((j) => j.index === index && j.kind === 'joint')!.row
+      apply(row[0].index, f, 'R', row[0].arm)
+      if (row[1]) apply(row[1].index, f.clone().negate(), 'R', row[1].arm)
+    })
+    loads.forEach(({ total, torque }, k) => {
       const c = patches[k]
-      apply(c.i, total, '接触力', c.ra)
-      apply(c.j, total.clone().negate(), '接触力', c.rb)
+      const f = pressure[k] === undefined ? total : total.clone().addScaledVector(c.n, -pressure[k]!)
+      apply(c.i, f, '接触力', c.ra)
+      apply(c.j, f.clone().negate(), '接触力', c.rb)
+      tau[c.i].add(torque)
+      if (c.j >= 0) tau[c.j].sub(torque)
+      if (c.pair.rollingResistance) rollingRate -= torque.dot(tangentialSpin(c, w))
       heatRate -= total.dot(c.vt)
     })
     a.forEach((d, i) => d.divideScalar(this.m[i]))
-    const al = loads.length ? alpha() : freeAlpha
+    const al = loads.length || links.length ? alpha() : freeAlpha
     const support = loads.map((l, k) => {
       const c = patches[k]
       const dv = c.bias.clone().add(a[c.i]).add(cross(al[c.i], c.ra))
@@ -235,7 +285,14 @@ export class Space {
       K,
       U,
       Us,
-      energy: K + U + Us,
+      energy: K + U + Us + Uc,
+      Uc,
+      materialRate,
+      rollingRate,
+      rig,
+      ropeForce,
+      jointForce,
+      jointMoment,
       power,
       heatRate,
       springs,
@@ -255,18 +312,26 @@ export class Space {
     z.work += this.kinetic(z) - K
   }
   impact(z: Phase3) {
-    const involved = this.contacts(z).filter((c) => c.gap <= touch3)
-    if (!involved.some((p) => p.vn < -sleep3)) return
-    const free = involved.flatMap((c) => [
-      c.vn + c.pair.restitution * Math.min(0, c.vn),
-      c.axes[1].dot(c.u),
-      c.axes[2].dot(c.u),
-    ])
-    const loads = this.coupled(
+    const involved = this.contacts(z).filter((c) => !c.pair.material && c.gap <= touch3)
+    const rig = this.rig(z)
+    rig.ropes = rig.ropes.filter((r) => r.gap <= touch3)
+    if (
+      !involved.some((c) => c.vn < -sleep3) &&
+      !rig.ropes.some((r) => r.speed < -sleep3) &&
+      !rig.joints.some((r) => Math.abs(r.speed) > sleep3)
+    )
+      return
+    const links = [...rig.joints, ...rig.ropes]
+    const { loads, reactions } = contactSystem(
+      this,
       z,
-      involved,
-      free,
-      involved.map((c) => ({ mu: c.pair.mu })),
+      involved.map((c) => ({
+        c,
+        free: [c.vn + c.pair.restitution * Math.min(0, c.vn), c.axes[1].dot(c.u), c.axes[2].dot(c.u)],
+        law: { mu: c.pair.mu },
+      })),
+      rig,
+      links.map((r) => r.speed),
     )
     const before = this.kinetic(z)
     const linear = new V(),
@@ -286,7 +351,36 @@ export class Space {
     }
     const sums = new Map<number, [number, number]>()
     const hits: SpatialContact[] = []
-    let closed = true
+    let closed = true,
+      projected = 0
+    const constraints: ConstraintImpulse[] = [],
+      tight: number[] = []
+    links.forEach((r, k) => {
+      const h = reactions[k]
+      if (!h) return
+      if (r.fixed) closed = false
+      if (r.kind === 'rope') {
+        this.lastRopeImpulse.set(r.index, h)
+        if (h > 1e-10) tight.push(r.index)
+      } else projected -= 0.5 * h * r.speed
+      for (const e of r.row) {
+        if (r.kind === 'axis') {
+          const M = e.t.clone().multiplyScalar(h)
+          z.b[e.index].L.add(M)
+          angular.add(M)
+          lh += M.length()
+        } else {
+          const J = e.d.clone().multiplyScalar(h)
+          kick(e.index, e.arm, J)
+          constraints.push({
+            id: r.name,
+            body: this.body[e.index].id,
+            point: xyz(z.b[e.index].p.clone().add(e.arm)),
+            impulse: xyz(J),
+          })
+        }
+      }
+    })
     loads.forEach(({ total, normal, tangent }, k) => {
       if (normal <= 0) return
       const c = involved[k],
@@ -306,19 +400,22 @@ export class Space {
         mode: 'impact',
       })
     })
-    guard(hits.length, '无法确定触碰瞬间的冲量，请核对接近速度。')
+    guard(hits.length || reactions.some((x) => Math.abs(x) > 0), '无法确定触碰瞬间的冲量，请核对接近速度。')
     if (closed) {
       const err = Math.max(linear.length() / lp, angular.length() / lh)
       guard(err < 1e-7, '自由碰撞的线动量或角动量校验失败。')
       this.momentChecks++
       this.momentError = Math.max(this.momentError, err)
     }
-    const loss = before - this.kinetic(z)
+    // An ideal pin does no work. Correct work of a simultaneous imposed
+    // kick for its component blocked by that pin.
+    z.work -= projected
+    const loss = before - this.kinetic(z) - projected
     guard(loss >= -1e-9 * (1 + before), '当前恢复条件与摩擦耦合造成净增能，无法可靠求解。')
     this.loss += Math.max(0, loss)
-    this.impacts++
+    if (hits.length) this.impacts++
     for (const [i, value] of sums) this.lastImpulse.set(i, value)
-    return { hits, loss: Math.max(0, loss), sums }
+    return { hits, constraints, tight, loss: Math.max(0, loss), sums }
   }
 }
 export type Dynamics3 = ReturnType<Space['evaluate']>

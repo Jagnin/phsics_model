@@ -1,6 +1,8 @@
 import { Quaternion, type Vector3 } from 'three'
 import type { Body, Frame, Metric, Scene, Solution, State, Surface, XYZ, SpatialContact } from '../core/types'
 import { V, plus } from './basis'
+import { plateBuffer, triangleBuffer, type Facet, type TriangleBuffer } from './triangles'
+import { drape } from './drape'
 
 const TAU = Math.PI * 2
 const xyz = (v?: XYZ) => (v ? V(...v) : V())
@@ -27,6 +29,76 @@ export function springSites(scene: Scene, frame: Frame) {
     id: s.id,
   }))
 }
+export function jointSites(scene: Scene, frame: Frame) {
+  const find = (id: string) => frame.bodies.find((b) => b.id === id)!
+  return (scene.joints ?? []).map((j, k) => {
+    const a = find(j.a),
+      b = j.b ? find(j.b) : undefined
+    const from = worldAt(a, j.localA),
+      to = b ? worldAt(b, j.localB) : xyz(j.anchor)
+    const axisA = j.axisA ? xyz(j.axisA).applyQuaternion(orientation(a)).normalize() : undefined
+    const axisB = j.axisB
+      ? xyz(j.axisB)
+          .applyQuaternion(b ? orientation(b) : new Quaternion())
+          .normalize()
+      : undefined
+    return {
+      from,
+      to,
+      axisA,
+      axisB,
+      fixed: !b,
+      id: j.id,
+      kind: j.kind,
+      force: frame.values['jointF' + (k + 1)],
+      moment: frame.values['jointM' + (k + 1)],
+    }
+  })
+}
+export function ropeSites(scene: Scene, frame: Frame) {
+  return (scene.ropes ?? []).map((rope, k) => {
+    const points = rope.points.map((node) =>
+      node.body
+        ? worldAt(
+            frame.bodies.find((b) => b.id === node.body)!,
+            node.local,
+          )
+        : xyz(node.anchor),
+    )
+    const chord = points.slice(1).reduce((sum, p, i) => sum + p.distanceTo(points[i]), 0)
+    const slack = Math.max(0, frame.values['slack' + (k + 1)] ?? rope.length - chord)
+    return {
+      id: rope.id,
+      points,
+      slack,
+      tension: frame.values['tension' + (k + 1)] ?? 0,
+      loose: slack > Math.max(1e-9, rope.length * 1e-9),
+      fixed: rope.points.map((node) => !node.body),
+    }
+  })
+}
+
+/** A surface attached to a moving carrier transmits both force and torque. */
+function reactionBody(scene: Scene, id: string) {
+  const carrier = scene.surfaces?.find((s) => s.id === id)?.body
+  return scene.bodies.findIndex((b) => b.id === (carrier ?? id))
+}
+
+/** Normal overlap of the two undeformed surfaces. For two moving bodies the
+ * contact point is the midpoint. For a static support it lies on that support. */
+export function compressedSites(scene: Scene, frame: Frame) {
+  return (frame.spatialContacts ?? []).flatMap((hit) => {
+    const delta = hit.compression ?? 0
+    if (!(delta > 0)) return []
+    const pair = scene.pairs![hit.pair]
+    const a = reactionBody(scene, pair.a),
+      b = reactionBody(scene, pair.b)
+    const normal = xyz(hit.normal).normalize(),
+      point = xyz(hit.point)
+    const to = plus(point, normal, b < 0 ? 0 : delta * 0.5)
+    return [{ point, normal, a, b, delta, from: plus(to, normal, -delta), to }]
+  })
+}
 export function coil(from: Vector3, to: Vector3, r: number) {
   const { u, v } = tangentBasis(to.clone().sub(from))
   const radius = Math.min(r, from.distanceTo(to) * 0.075)
@@ -48,6 +120,7 @@ export function pose(body: Body, state: State) {
     v = V(0, 1).applyQuaternion(q),
     w = V(0, 0, 1).applyQuaternion(q)
   const radius = body.radius ?? 0
+  const vertices = (body.vertices ?? []).map((local) => xyz(local).applyQuaternion(q).add(c))
   const span =
     body.solid === 'box'
       ? xyz(body.size).multiplyScalar(0.5)
@@ -74,11 +147,19 @@ export function pose(body: Body, state: State) {
   const half = V(extent('x'), extent('y'), extent('z'))
   const min = c.clone().sub(half),
     max = c.clone().add(half)
+  if (body.solid === 'polyhedron') {
+    for (const [i, p] of vertices.entries()) {
+      const local = body.vertices![i]
+      span.max(V(Math.abs(local[0]), Math.abs(local[1]), Math.abs(local[2])))
+      min.min(p)
+      max.max(p)
+    }
+  }
   for (const p of probes) {
     min.min(p.at.clone().addScalar(-p.radius))
     max.max(p.at.clone().addScalar(p.radius))
   }
-  return { center: c, u, v, w, point, span, probes, min, max }
+  return { center: c, u, v, w, point, span, probes, min, max, vertices }
 }
 export type Pose = ReturnType<typeof pose>
 
@@ -89,6 +170,53 @@ export interface SurfacePatch {
   columns: Vector3[][]
   origin: Vector3
   closed: boolean
+  facets?: Facet[]
+  mesh?: TriangleBuffer
+}
+/** Move only the reusable world-space buffer. Returning to a previous
+ * frame always starts with the original local coordinates. */
+export function updateMesh(patch: SurfacePatch, frame: Frame) {
+  const mesh = patch.mesh
+  if (!mesh || !patch.source.body) return
+  const carrier = frame.bodies.find((b) => b.id === patch.source.body)!
+  const q = orientation(carrier),
+    c = center3(carrier)
+  patch.origin
+    .set(...patch.source.origin)
+    .applyQuaternion(q)
+    .add(c)
+  for (let j = 0; j < mesh.world.length; j++) mesh.world[j].copy(mesh.local[j]).applyQuaternion(q).add(c)
+  for (let j = 0; j < mesh.panels.length; j++) {
+    const face = mesh.panels[j]
+    face.normal.copy(mesh.normals[j]).applyQuaternion(q)
+    face.center
+      .copy(face.corners[0])
+      .add(face.corners[1])
+      .add(face.corners[2])
+      .multiplyScalar(1 / 3)
+  }
+}
+
+/** Sweep actual mesh vertices once when fitting the overview camera.
+ * Avoid keeping a copy of an entire triangulation for each sampled time. */
+function carrierBounds(patch: SurfacePatch, frames: Frame[]) {
+  const min = V(Infinity, Infinity, Infinity),
+    max = V(-Infinity, -Infinity, -Infinity)
+  const vertex = V()
+  for (const f of frames) {
+    const carrier = f.bodies.find((b) => b.id === patch.source.body)!
+    const q = orientation(carrier),
+      c = center3(carrier)
+    for (const p of patch.mesh!.local) {
+      vertex.copy(p).applyQuaternion(q).add(c)
+      min.min(vertex)
+      max.max(vertex)
+    }
+  }
+  const corners: Vector3[] = []
+  for (const x of [min.x, max.x])
+    for (const y of [min.y, max.y]) for (const z of [min.z, max.z]) corners.push(V(x, y, z))
+  return corners
 }
 function range(n: number) {
   return Array.from({ length: n + 1 }, (_, i) => i / n)
@@ -97,6 +225,27 @@ function range(n: number) {
 /** Infinite surfaces are cropped for display only. Every mesh vertex still lies on the exact surface. */
 export function surfacePatch(source: Surface, samples: Vector3[], scale: number): SurfacePatch {
   const origin = xyz(source.origin)
+  if (source.kind === 'mesh') {
+    const mesh =
+      source.thickness === undefined
+        ? triangleBuffer(
+            source.vertices!.map((p) => xyz(p).add(origin)),
+            source.triangles!,
+            !!source.body,
+          )
+        : plateBuffer(source)
+    const panels = mesh.panels
+    return {
+      source,
+      origin,
+      axis: V(),
+      rows: panels.map((panel) => panel.corners),
+      columns: [],
+      closed: source.thickness !== undefined,
+      facets: panels,
+      mesh,
+    }
+  }
   const { n, u, v } = tangentBasis(xyz(source.axis ?? [0, 1, 0]))
   const r = source.radius ?? 0
   let x0 = Infinity,
@@ -177,6 +326,14 @@ export function spatialGeometry(scene: Scene, solution: Solution) {
       for (const y of [min.y, max.y]) for (const z of [min.z, max.z]) bounds.push(V(x, y, z))
     return 2 * r
   })
+  const moving = new Map<Surface, SurfacePatch>()
+  for (const source of scene.surfaces ?? [])
+    if (source.kind === 'mesh' && source.body) {
+      const patch = surfacePatch(source, [], 1)
+      moving.set(source, patch)
+      bounds.push(...carrierBounds(patch, frames))
+      updateMesh(patch, frames[0])
+    }
   const min = V(Infinity, Infinity, Infinity),
     max = V(-Infinity, -Infinity, -Infinity)
   for (const p of bounds) {
@@ -184,17 +341,45 @@ export function spatialGeometry(scene: Scene, solution: Solution) {
     max.max(p)
   }
   const scale = max.distanceTo(min) || 1
-  const surfaces = (scene.surfaces ?? []).map((surface) => surfacePatch(surface, bounds, scale))
-  if (scene.springs?.length) {
-    for (const frame of frames)
-      for (const s of springSites(scene, frame)) {
+  const surfaces = (scene.surfaces ?? []).map(
+    (surface) => moving.get(surface) ?? surfacePatch(surface, bounds, scale),
+  )
+  if (scene.springs?.length || scene.ropes?.length || scene.joints?.length) {
+    for (const frame of frames) {
+      for (const s of [...springSites(scene, frame), ...jointSites(scene, frame)]) {
         min.min(s.from).min(s.to)
         max.max(s.from).max(s.to)
       }
+      for (const rope of ropeSites(scene, frame)) {
+        const { points, slack } = rope
+        for (const p of points) {
+          min.min(p)
+          max.max(p)
+        }
+        if (rope.loose)
+          for (const { p, q, down, depth } of drape(points, slack)) {
+            // Extrema at maximal sag bound all interpolated slack curves.
+            for (const key of ['x', 'y', 'z'] as const) {
+              const bulge = 4 * depth * down[key]
+              if (!bulge) continue
+              const t = 0.5 + (q[key] - p[key]) / (2 * bulge)
+              if (t > 0 && t < 1) {
+                const value = p[key] + (q[key] - p[key]) * t + bulge * t * (1 - t)
+                min[key] = Math.min(min[key], value)
+                max[key] = Math.max(max[key], value)
+              }
+            }
+          }
+      }
+    }
     for (const x of [min.x, max.x])
       for (const y of [min.y, max.y]) for (const z of [min.z, max.z]) bounds.push(V(x, y, z))
   }
-  for (const mesh of surfaces) for (const row of mesh.rows) bounds.push(...row)
+  for (const mesh of surfaces) {
+    if (mesh.source.body) continue
+    if (mesh.mesh) bounds.push(...mesh.mesh.world)
+    else for (const row of mesh.rows) bounds.push(...row)
+  }
   return { bounds, surfaces, sizes, scale }
 }
 export type SpatialGeometry = ReturnType<typeof spatialGeometry>
@@ -215,6 +400,13 @@ export function spatialSummary(scene: Scene, metrics: Metric[]) {
 export function initialYaw(scene: Scene, first: Frame) {
   let diagonal = 0
   for (const b of first.bodies) diagonal += b.vx * (b.vz ?? 0)
+  if (Math.abs(diagonal) < 1e-10 && scene.ropes?.length) {
+    // Separate suspended bodies in the horizontal image plane when a
+    // guide redirects a span in depth.
+    const points = first.bodies.map(center3)
+    for (const [i, p] of points.entries())
+      for (const q of points.slice(i + 1)) diagonal += (q.x - p.x) * (q.z - p.z)
+  }
   if (Math.abs(diagonal) < 1e-10) {
     for (const { from, to } of springSites(scene, first)) {
       const d = to.sub(from)
@@ -251,6 +443,8 @@ export function spatialArrows(scene: Scene, frame: Frame) {
     G: ['mg', '#e34352'],
     F: ['F', '#ce3282'],
     Fₛ: ['Fₛ', '#9156cc'],
+    T: ['T', '#7a4bce'],
+    R: ['R', '#008b9d'],
   }
   for (const [i, state] of frame.bodies.entries()) {
     const c = center3(state)
@@ -277,12 +471,16 @@ export function spatialArrows(scene: Scene, frame: Frame) {
     const force = xyz(hit.force)
     const normal = n.multiplyScalar(n.dot(force)),
       friction = force.sub(normal)
-    for (const sign of pair && scene.bodies.some((b) => b.id === pair.b) ? [1, -1] : [1]) {
+    for (const sign of pair && reactionBody(scene, pair.b) >= 0 ? [1, -1] : [1]) {
       emit(at, normal.clone().multiplyScalar(sign), 'Fₙ' + suffix, '#07836c', 'force')
+      if (hit.rollingTorque)
+        emit(at, xyz(hit.rollingTorque).multiplyScalar(sign), 'Mᵣ' + suffix, '#bf3884', 'moment')
       if (friction.length() > normal.length() * 1e-10)
         emit(at, friction.clone().multiplyScalar(sign), 'f' + suffix, '#ed7719', 'force')
     }
   }
+  for (const action of frame.constraintImpulses ?? [])
+    emit(xyz(action.point), xyz(action.impulse), 'J', '#c36100', 'impulse')
   for (const action of scene.actuations ?? []) {
     if (action.time !== frame.t) continue
     const b = frame.bodies.find((s) => s.id === action.body)

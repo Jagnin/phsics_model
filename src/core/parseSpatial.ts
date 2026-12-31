@@ -1,6 +1,7 @@
 import type { Actuation, Body, Scene, Surface, XYZ } from './types'
 import { extract, type Readings } from './parseQuantities'
 import { requireKnown } from './parseActors'
+import { spatialExtras } from './parseSpatialExtras'
 
 export const slidingQuestion =
   '质量 1 kg、半径 0.2 m 的均匀实心球，在粗糙水平面上以 7 m/s 向右滑动，初始无自转。动摩擦因数 0.2，静摩擦因数 0.3，取 g=10 m/s²，观察 2 s。求开始纯滚动的时刻、末速率和角速度大小。'
@@ -11,7 +12,9 @@ const sliding =
   /滑滚|滑动.{0,12}(?:纯滚动|无滑动|转为滚动|转入滚动)|边滑边滚|由滑到滚|开始纯滚动|滑动摩擦转|滑动停止|不再滑动|滑动到滚动/
 export function isSpatialText(text: string) {
   return (
-    /三维空间|空间刚体|空间力学|空间中|空间运动|三维刚体|空间碰撞|滑滚|环面|环形管道/.test(text) ||
+    /三维空间|空间刚体|空间力学|空间中|空间运动|三维刚体|空间碰撞|滑滚|环面|环形管道|滚阻力臂|滚动阻力臂|三角网格|凸多面体|赫兹压缩|绳路[：:]/.test(
+      text,
+    ) ||
     (ball.test(text) && ground.test(text) && (sliding.test(text) || /动摩擦(?:因数|系数)/.test(text))) ||
     /[(（\[［]\s*[-+−.０-９0-9][^()（）\[\]【】,，;；。]{0,18}[,，]\s*[-+−.０-９0-9][^()（）\[\]【】,，;；。]{0,18}[,，]\s*[-+−.０-９0-9][^()（）\[\]【】,，;；。]{0,18}[)）\]］]/.test(
       text,
@@ -172,6 +175,34 @@ function requestKeys(s: Scene, input: string) {
   let scope = ''
   for (const part of query.split(/[、,;及和与。?]/)) {
     if (!part || /^(?:取)?(?:g|重力加速度)=/.test(part)) continue
+    if (s.pairs?.[0]?.material) {
+      if (/^(?:首次|第1次)(?:最大压缩量|压缩峰值)(?:多大)?$/.test(part)) {
+        wanted.add('after.peak1.compression1')
+        continue
+      }
+      if (/^(?:首次|第1次)?(?:压缩峰值|压缩极值|最大压缩|最大压缩量)时刻$/.test(part)) {
+        wanted.add('at.peak1')
+        continue
+      }
+      if (/^(?:首次|第1次)?(?:开始压缩|材料分离|分离)时刻$/.test(part)) {
+        wanted.add(/分离/.test(part) ? 'at.recover1' : 'at.compress1')
+        continue
+      }
+      if (/碰撞时刻|碰前|碰后|碰撞前|碰撞后/.test(part))
+        throw Error('材料形变有接触时长，请区分开始压缩、压缩峰值和分离时刻。')
+    }
+    if (s.ropes?.length === 1 && /^(?:首次|第1次)?(?:绳子?|轻绳)?(?:绷紧|卸载)时刻$/.test(part)) {
+      wanted.add(/绷紧/.test(part) ? 'at.tight1' : 'at.loose1')
+      continue
+    }
+    if (s.ropes?.length === 1 && /^(?:最近|末次)?(?:绳)?张力冲量$/.test(part)) {
+      wanted.add('ropeJ1')
+      continue
+    }
+    if (s.pairs?.[0]?.rollingResistance && /^(?:首次|第1次)?(?:滚动停止|停止滚动)时刻$/.test(part)) {
+      wanted.add('at.stop1')
+      continue
+    }
     if (
       /最大|最小|临界|相对|平均|方向角|反求|初始|初速度|初角速度|转角|角位移|动量|冲量|能量变化|第(?!一|1).{1,3}次|(?:碰撞|滚动)后\d/.test(
         part,
@@ -204,6 +235,23 @@ function requestKeys(s: Scene, input: string) {
     } else if (/碰撞时|发生冲击|第.+次/.test(part)) throw Error('请明确询问首次碰撞前或后的读数。')
     if (pair && /滑速|滑动速度/.test(part)) {
       wanted.add(scope + 'slip1')
+      continue
+    }
+    if (s.pairs?.[0]?.rollingResistance !== undefined && /滚阻力矩|滚动阻力矩|滚阻耗散|滚阻损耗/.test(part)) {
+      wanted.add(scope + (/力矩/.test(part) ? 'rollingM1' : 'Qr'))
+      continue
+    }
+    if (s.pairs?.[0]?.material && /材料势能|材料耗散|压缩量/.test(part)) {
+      wanted.add(scope + (/势能/.test(part) ? 'Uc' : /耗散/.test(part) ? 'Qd' : 'compression1'))
+      continue
+    }
+    if (s.ropes?.length === 1 && /绳张力|绳子张力|绳拉力|绳的张力|松弛量|张力/.test(part)) {
+      wanted.add(scope + (/松弛/.test(part) ? 'slack1' : 'tension1'))
+      continue
+    }
+    if (s.joints?.length === 1 && /关节力|约束力|铰链力|连杆力/.test(part)) {
+      if (/力矩/.test(part) && s.joints[0].kind !== 'hinge') throw Error('仅铰链可查询约束力矩。')
+      wanted.add(scope + (/力矩/.test(part) ? 'jointM1' : 'jointF1'))
       continue
     }
     if (pair && /摩擦力/.test(part)) {
@@ -249,7 +297,11 @@ function requestKeys(s: Scene, input: string) {
 export function parseSpatial(question: string): Scene {
   if (/环面|环形管道/.test(question))
     throw Error('请在空间模型的曲面中选择环面，填入中心、对称轴、大圆半径和小管半径，并指定内外侧。')
-  const raw = question.normalize('NFKC').replace(/\s+/g, '').replace(/[−–]/g, '-')
+  if (/网格|多面体|三角面|模型文件|\bOBJ\b/i.test(question))
+    throw Error('请用空间模型表单导入本地 OBJ 或输入顶点及面，凸多面体还须给主惯量。')
+  const { raw, rollingResistance, material, ropes, joints } = spatialExtras(
+    question.normalize('NFKC').replace(/\s+/g, '').replace(/[−–]/g, '-'),
+  )
   const { vectors, clean } = tuples(raw)
   const { input, quantities: q } = extract(clean)
   const text = input.split(/求|问|计算|试确定/)[0]
@@ -309,8 +361,8 @@ export function parseSpatial(question: string): Scene {
     ground.test(text) && ball.test(text) && !axis && !origin && !/碰撞|相撞|反弹|抛出|下落/.test(text)
   const collision = /碰撞|相撞|相碰|撞击/.test(text)
   const multi = q.list().filter((r) => r.dim === 'mass').length > 1
-  if (multi && (!collision || slide || origin || axis || action))
-    throw Error('多物体文字题仅支持两个独立球体相撞，其他组合请在空间模型中组装。')
+  if (multi && ((!collision && !ropes.length && !joints.length) || slide || origin || axis || action))
+    throw Error('多物体文字题支持两球相撞和显式绳路、关节连接，其他组合请在空间模型中组装。')
   const parts = multi ? q.groups(text) : [{ clause: text, fields: q }]
   const bodies = parts.map(({ clause, fields }, i) =>
     spatialBody(
@@ -339,6 +391,8 @@ export function parseSpatial(question: string): Scene {
     !surface &&
     !collision &&
     (mu !== undefined ||
+      rollingResistance !== undefined ||
+      material ||
       muStatic !== undefined ||
       e !== undefined ||
       /滑动|滚动|摩擦|接触|曲面|球面|圆柱面|抛物面/.test(text))
@@ -353,13 +407,30 @@ export function parseSpatial(question: string): Scene {
     bodies,
   }
   if (surface) scene.surfaces = [surface]
-  if (surface || multi) {
+  if (ropes.length) scene.ropes = ropes
+  if (joints.length) scene.joints = joints
+  if (surface || collision) {
     const smooth = /光滑|无摩擦|忽略摩擦|不计摩擦/.test(text)
     if (smooth && (mu || muStatic || /粗糙/.test(text))) throw Error('光滑接触与摩擦条件矛盾。')
     const m = mu ?? (smooth ? 0 : undefined)
     if (m === undefined) throw Error('请给出动摩擦因数，或明确接触面光滑。')
-    const rest = slide && !action && !bodies[0].push ? (e ?? 0) : requireKnown(e, '接触的法向恢复系数')
-    scene.pairs = [{ a: bodies[0].id, b: surface?.id ?? bodies[1].id, mu: m, muStatic, restitution: rest }]
+    if (material && (e || (muStatic !== undefined && m !== muStatic)))
+      throw Error('材料压缩模型要求恢复系数为零，且静摩擦因数等于动摩擦因数。')
+    const rest =
+      material || (slide && !action && !bodies[0].push && !ropes.length && !joints.length)
+        ? (e ?? 0)
+        : requireKnown(e, '接触的法向恢复系数')
+    scene.pairs = [
+      {
+        a: bodies[0].id,
+        b: surface?.id ?? bodies[1].id,
+        mu: m,
+        muStatic,
+        restitution: rest,
+        rollingResistance,
+        material,
+      },
+    ]
   }
   if (action) scene.actuations = [action]
   requestKeys(scene, input)

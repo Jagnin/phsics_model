@@ -87,6 +87,12 @@ export function fields(scene: Scene, base: Scene) {
         continue
       }
       if (typeof raw !== 'number' || !q || key === 'ratio') continue
+      if (
+        'material' in item &&
+        item.material &&
+        ['restitution', 'muStatic', 'rollingResistance'].includes(key)
+      )
+        continue
       if (key === 'restitution' && 'stick' in item && item.stick) continue
       const linked = !!scene.links?.length,
         rail = 'kind' in item && item.kind === 'rail'
@@ -95,6 +101,8 @@ export function fields(scene: Scene, base: Scene) {
       if (key === 'duration' && scene.ground && scene.domain !== 'mechanism') continue
       if (key === 'spin' && 'rolling' in item && item.rolling) continue
       let [label, symbol, unit] = q
+      if (key === 'stiffness' && 'law' in item && item.law === 'hertz') unit = 'N/m¹·⁵'
+      if (key === 'length' && prefix.startsWith('ropes.')) label = '绳长'
       if (scene.domain === 'spatial' && key === 'height') label = '圆柱高度'
       if (key === 'angle') label = rail ? '斜面倾角' : scene.domain === 'optics' ? '入射角' : '发射角'
       if (key === 'angle' && prefix.startsWith('events.')) label = '转轨角度'
@@ -116,6 +124,15 @@ export function fields(scene: Scene, base: Scene) {
       ]
       if (key === 'angle' && !rail && scene.domain !== 'optics') min = -90
       if (scene.domain === 'spatial' && key === 'gravity') min = 0
+      if (['stiffness', 'maxCompression'].includes(key)) min = step
+      if (key === 'thickness') {
+        min = Math.max(1e-5, step)
+        max = Math.min(100, max)
+      }
+      if (key === 'rollingResistance' && !start) {
+        max = 0.05
+        step = 0.0001
+      }
       if (scene.domain === 'spatial' && key === 'radius') {
         min = 0.001
         step = Math.min(0.005, start / 10)
@@ -205,7 +222,13 @@ export function fields(scene: Scene, base: Scene) {
   })
   read(scene, base, '', '')
   if (scene.domain === 'spatial') {
-    scene.pairs?.forEach((p, i) => read(p, base.pairs![i], 'pairs.' + i + '.', p.a + '–' + p.b + ' · '))
+    scene.pairs?.forEach((p, i) => {
+      const label = p.a + '–' + p.b + ' · ',
+        path = 'pairs.' + i + '.'
+      read(p, base.pairs![i], path, label)
+      if (p.material) read(p.material, base.pairs![i].material!, path + 'material.', label)
+    })
+    scene.ropes?.forEach((r, i) => read(r, base.ropes![i], 'ropes.' + i + '.', r.id + ' · '))
     scene.surfaces?.forEach((s, i) => read(s, base.surfaces![i], 'surfaces.' + i + '.', s.id + ' · '))
     scene.springs?.forEach((s, i) => read(s, base.springs![i], 'springs.' + i + '.', s.id + ' · '))
     scene.actuations?.forEach((a, i) => read(a, base.actuations![i], 'actuations.' + i + '.', a.id + ' · '))
@@ -213,6 +236,8 @@ export function fields(scene: Scene, base: Scene) {
       const origin = Number(
         f.path.split('.').reduce((o, key) => (o as Record<string, unknown>)[key], base as unknown),
       )
+      if (/\.(thickness|stiffness|damping|rollingResistance)$/.test(f.path) || f.path.startsWith('ropes.'))
+        return -1
       if (f.path.endsWith('.mu')) return 0
       if (/\.(linear|angular|push|moment|impulse|angularImpulse)\./.test(f.path) && origin) return 1
       if (/\.(mass|time|restitution|k)$/.test(f.path)) return 2
@@ -239,7 +264,7 @@ export function patch(scene: Scene, field: Field, value: number) {
         c = next.bodies[+keys[1]]
       const pairs = scene.pairs?.filter((p) => p.a === b.id || p.b === b.id)
       const surface = scene.surfaces?.find((s) => s.id === pairs?.[0]?.b)
-      if (b.solid === 'sphere' && !b.probes && surface && pairs?.length === 1) {
+      if (b.solid === 'sphere' && !b.probes && surface && !surface.body && pairs?.length === 1) {
         const p = vec(b.center),
           d = surfaceDistance(surface, p, vec())
         if (Math.abs(d.gap - b.radius!) < 1e-9) c.center = xyz(p.addScaledVector(d.n, c.radius! - b.radius!))
