@@ -36,9 +36,11 @@ const vocabulary: Record<string, RegExp> = {
   W: /外力.*功|牵引.*功/,
   Wnet: /合力.*功/,
   Wf: /摩擦力.*功/,
-  Wg: /重力.*功/,
-  power: /功率/,
-  P: /功率/,
+  Wg: /重力[^。、，；;]*功(?!率)/,
+  Pg: /重力(?:做功的|的)?(?:瞬时|瞬间)?功率/,
+  PgAvg: /重力(?:做功的|的)?平均功率/,
+  power: /(?:外力|拉力|牵引力|推力)?(?:的)?平均功率/,
+  P: /(?:外力|拉力|牵引力|推力)(?:的)?(?:瞬时)?功率/,
   F: /向心力|引力|合力/,
   pressure: /压强|表压/,
   immersion: /吃水|浸入/,
@@ -58,12 +60,19 @@ export function prioritized(scene: Scene, metrics: Metric[]) {
     if (found.some((m) => !m)) throw Error('所求量不在当前模型的可计算范围内，请核对 targets 与题目条件。')
     return found as Metric[]
   }
-  const q = scene.question.split(/求|计算|问|试确定/).at(-1)!
+  const requests = scene.question.split(/求|计算|问|试确定/)
+  const q = requests.length > 1 ? requests.slice(1).join('、') : scene.question
   const selected = metrics.flatMap((m) => {
     const key = m.key.split('.').at(-1)!
     const base = key.replace(/\d+$/, '')
     if (key === 'x' && q.includes('水平位移') && metrics.some((n) => n.key === 'dx')) return []
     const rule = vocabulary[key] ?? vocabulary[base]
+    if (
+      (key === 'power' || key === 'P') &&
+      /重力[^。、，；;]*功率/.test(q) &&
+      !/(?:外力|拉力|牵引力|推力)[^。、，；;]*功率/.test(q)
+    )
+      return []
     const match = rule?.exec(q)
     const label = m.label.split(' ').at(-1)!
     const literal = rule || !/[一-龥]/.test(label) ? -1 : q.indexOf(label)

@@ -15,7 +15,9 @@ import {
   X,
 } from 'lucide-react'
 import type { Scene } from './core/types'
-import { aiStatus, parseAI, parseOffline } from './core/parse'
+import { ExamView } from './ExamView'
+import type { ExamReport } from './core/exam/types'
+import { aiStatus, parseAI, interpretOffline } from './core/parse'
 import { solve } from './core/solve'
 import { validate } from './core/validate'
 import { EventBuilder } from './EventBuilder'
@@ -121,6 +123,7 @@ function Ink({ change }: { change: (image: string) => void }) {
 export function ProblemInput({ initial, json, status, load }: Props) {
   const [mode, setMode] = useState(json ? 3 : 0)
   const [text, setText] = useState('')
+  const [report, setReport] = useState<ExamReport | null>(null)
   const [model, setModel] = useState(JSON.stringify(initial, null, 2))
   const [image, setImage] = useState('')
   const [ink, setInk] = useState('')
@@ -193,9 +196,14 @@ export function ProblemInput({ initial, json, status, load }: Props) {
         load(data, review || '结构化输入')
       } else {
         if (visual && !attachment) throw Error('请先上传或手写题目。')
-        const data = online
+        const local = online ? null : interpretOffline(text)
+        if (local?.kind === 'derivation') {
+          setReport(local.report)
+          return
+        }
+        const data = !local
           ? await parseAI({ text, image: visual ? attachment : undefined, consent: accept })
-          : parseOffline(text)
+          : local.scene
         setReview(online ? 'AI 提取 · 已核对' : '离线文字解析')
         setModel(JSON.stringify(data, null, 2))
         pick(3)
@@ -213,6 +221,7 @@ export function ProblemInput({ initial, json, status, load }: Props) {
       setAccept(false)
     }
   }
+  if (report) return <ExamView text={text} report={report} edit={() => setReport(null)} />
   const changeText = (s: string) => {
     setText(s)
     setAccept(false)
@@ -411,6 +420,16 @@ export function ProblemInput({ initial, json, status, load }: Props) {
             {visual ? '补充题干或图中条件（选填）' : '输入题目'}
             {!visual && (
               <div className="btns">
+                <button
+                  className="link"
+                  onClick={() =>
+                    changeText(
+                      '两侧足够长的导轨倾角均为30°，最低点平滑连接。导轨间距L=50cm，上端接电容C=500mF的电容器。金属棒质量m=1kg，两侧动摩擦因数0.2。匀强磁场垂直导轨平面，B=2T，电阻不计。左侧由静止释放，首次过谷底速率2m/s，g=10m/s²。求首次到达时间、电压、电荷量、电场能及全程运动时间。',
+                    )
+                  }
+                >
+                  综合推导例题
+                </button>
                 <button className="link" onClick={() => changeText(demo)}>
                   平抛例题
                 </button>
@@ -493,7 +512,8 @@ export function ProblemInput({ initial, json, status, load }: Props) {
             )
           ) : (
             <p className="explain">
-              本地规则可提取部分曲轨、滑滚、动滑轮、斜碰和多阶段题。空间向量请按 (X, Y, Z) 标明分量和单位。
+              本地规则支持部分多阶段、板块、平抛入轨、导体棒与回旋共振问题。请用文字给出图中的几何条件，空间向量按
+              (X, Y, Z) 标明单位。
             </p>
           )}
         </>

@@ -61,6 +61,8 @@ function metrics(model: Model, last: Frame) {
       if (p.free || p.w) {
         add('dU', '重力势能变化', 'ΔU', 'J', p)
         add('Wg', '重力做功', 'Wɢ', 'J', p)
+        add('Pg', '重力瞬时功率', 'Pɢ', 'W', p)
+        add('PgAvg', '重力平均功率', 'P̄ɢ', 'W', p)
       }
       if (p.limit) add('Wf', '摩擦力做功', 'Wf', 'J', p)
     }
@@ -464,7 +466,47 @@ export function solveDynamics(scene: Scene): Solution {
         ? { label: '弹簧运动', detail: '各独立自由度在摩擦状态不变的区间使用振动解析解。' }
         : { label: '数值积分', detail: '四阶 Runge–Kutta 法，按最高固有频率上界限制步长。' },
     )
-  return { frames, metrics: metrics(model, last), steps, checks, notes: model.notes }
+  const readings = metrics(model, last)
+  if (scene.targets?.some((k) => k.startsWith('initial.'))) {
+    if (parts.length !== 1 || parts[0].free || springs.length || ropes.length)
+      throw Error('初态定点读数只适用于单物体直轨。')
+    const p = parts[0]
+    for (const [k, label, symbol, unit] of [
+      ['a', '初加速度', 'a₀', 'm/s²'],
+      ['N', '初始支持力', 'N₀', 'N'],
+      ['f', '初始摩擦力', 'f₀', 'N'],
+      ['F', '初始合力', 'F₀', 'N'],
+    ]) {
+      if (!scene.targets.includes('initial.' + k)) continue
+      if (k !== 'a' && !p.hasMass) throw Error('初始力读数需要质量。')
+      const value = k === 'F' ? p.m * first.values.a : first.values[k]
+      readings.unshift(metric('initial.' + k, label, symbol, unit, value))
+    }
+    steps.unshift(
+      step(
+        '锁定初始时刻',
+        '所求初态读数取第 0 帧。后续运动仅用于观察，反向后摩擦力方向可能改变。',
+        tex`a(0)=${val(first.values.a)}\,\mathrm{m/s^2}`,
+        0,
+      ),
+    )
+  }
+  if (
+    /重力[^，。、；]{0,10}功率/.test(scene.question) &&
+    parts.length === 1 &&
+    parts[0].hasMass &&
+    (parts[0].free || parts[0].w)
+  ) {
+    steps.push(
+      step(
+        '区分重力的瞬时与平均功率',
+        '竖直向上为正。瞬时功率用该时刻的竖直速度计算，全程平均功率用重力做功除以历时。',
+        tex`P_g=-mgv_y=${val(last.values.Pg)}\,\mathrm W,\quad \bar P_g=\frac{W_g}{t}=${val(last.values.PgAvg)}\,\mathrm W`,
+        last.t,
+      ),
+    )
+  }
+  return { frames, metrics: readings, steps, checks, notes: model.notes }
 }
 
 export const dynamicsExamples: Scene[] = [

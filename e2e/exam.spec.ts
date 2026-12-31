@@ -1,0 +1,56 @@
+import { test, expect, type Page } from '@playwright/test'
+const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
+async function begin(p: Page, text?: string) {
+  await p.goto('/')
+  await button(p, '新题求解').click()
+  if (text) await p.getByLabel('题目文字', { exact: true }).fill(text)
+  else await button(p, '综合推导例题').click()
+  await button(p, '本地提取条件').click()
+}
+test('竖屏离线分问推导、修改电容并复算，不向外传题', async ({ page: p }) => {
+  const calls: string[] = []
+  p.on('request', (r) => {
+    if (r.method() === 'POST') calls.push(r.url())
+  })
+  await p.setViewportSize({ width: 360, height: 810 })
+  await begin(p)
+  const results = p.locator('.exam-results')
+  await expect(results).toHaveCount(0)
+  await button(p, '确认条件并查看推导').click()
+  await expect(results.locator('[data-key=charge] strong')).toHaveText('1 C')
+  await expect(results.locator('[data-key=totalTime] strong')).toHaveText('4.49643 s')
+  await expect(p.locator('.exam-step')).toHaveCount(4)
+  await expect(p.locator('.katex-error')).toHaveCount(0)
+  expect(await p.locator('.modal-content').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+  await button(p, '返回修改题干').click()
+  const area = p.getByLabel('题目文字', { exact: true })
+  await area.fill((await area.inputValue()).replace('500mF', '250mF'))
+  await button(p, '本地提取条件').click()
+  await button(p, '确认条件并查看推导').click()
+  await expect(results.locator('[data-key=charge] strong')).toHaveText('0.5 C')
+  expect(calls).toHaveLength(0)
+})
+test('墙间碰撞可以核对分问与极限和', async ({ page: p }) => {
+  await begin(
+    p,
+    '光滑水平面左右两侧有固定墙，木板质量3kg，初始静靠左墙。质量1kg的滑块从板左端以初速度4m/s向右运动。滑块始终留在板上，不碰墙，每次碰墙前两者都已同速，板与墙完全弹性碰撞。动摩擦因数0.2，g=10m/s²。求首次碰墙时木板所受冲量大小、最短板长、相对滑动总时间。',
+  )
+  await button(p, '确认条件并查看推导').click()
+  await expect(p.locator('[data-key=minLength] strong')).toHaveText('3.75 m')
+  await expect(p.locator('[data-key=impulse] strong')).toHaveText('6 N·s')
+  await expect(p.locator('.katex-error')).toHaveCount(0)
+})
+test('不支持的分区磁场说明物理边界', async ({ page: p }) => {
+  await begin(p, '带电粒子穿过有界磁场。（1）求速率。（2）试证明轨迹均经过同一点。')
+  await expect(p.getByRole('alert')).toContainText('分区场')
+  await expect(p.locator('.exam-results')).toHaveCount(0)
+})
+test('斜面上滑先减速再掉头，初态问题只展示初始值', async ({ page: p }) => {
+  await begin(
+    p,
+    '质量2kg的滑块从倾角30°的斜面底端，以初速度2m/s沿斜面上滑，动摩擦因数0.2，g=10。求刚开始上滑的加速度。',
+  )
+  await button(p, '确认模型并求解').click()
+  await expect(p.locator('.results .metric')).toHaveCount(1)
+  await expect(p.locator('.results')).toContainText('-6.73205')
+})

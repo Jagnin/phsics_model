@@ -65,7 +65,9 @@ export default function Analysis({ scene, result, edit, index, seek }: Props) {
   const { metrics, steps, frames, checks, notes } = result
   const requested = prioritized(scene, metrics)
   const ordered = [...requested, ...metrics.filter((m) => !requested.includes(m))]
-  const initialCount = Math.min(6, Math.max(3, requested.length))
+  const initialCount = scene.targets?.some((k) => k.startsWith('initial.'))
+    ? requested.length
+    : Math.min(6, Math.max(3, requested.length))
   const frame = frames[index],
     live = !!frame
   const phase = frame?.phase

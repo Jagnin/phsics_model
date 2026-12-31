@@ -1,0 +1,121 @@
+.exam {
+  font-size: 14px;
+  color: var(--ink, #183562);
+  outline: none;
+  overflow-wrap: anywhere;
+}
+.exam header,
+.exam header span,
+.exam h3,
+.exam .link {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.exam header {
+  justify-content: space-between;
+  color: #2854ce;
+  font-size: 13px;
+}
+.exam h2 {
+  font-size: 20px;
+  margin: 18px 0;
+}
+.exam h3 {
+  font-size: 16px;
+  margin: 24px 0 12px;
+}
+.exam details {
+  background: #f4f7fd;
+  border: 1px solid #e1e9f6;
+  padding: 12px 15px;
+  border-radius: 12px;
+}
+.exam summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.exam p,
+.exam li {
+  line-height: 1.8;
+  color: #425577;
+}
+.exam p {
+  margin: 9px 0;
+  white-space: pre-wrap;
+}
+.exam ul {
+  padding-left: 19px;
+}
+.exam .primary,
+.exam .outline {
+  margin-top: 12px;
+}
+.exam-results {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+.exam-results > div {
+  min-width: 0;
+  color: #36507a;
+  background: #f0f6ff;
+  border: 1px solid #dbe9ff;
+  border-radius: 11px;
+  padding: 13px;
+}
+.exam-results > div:has(.equation) {
+  grid-column: 1/-1;
+}
+.exam-results strong {
+  font-size: 21px;
+  display: block;
+  color: #154cca;
+  margin-top: 5px;
+}
+.exam-results small {
+  font-weight: 500;
+  font-size: 14px;
+}
+.exam .equation {
+  max-width: 100%;
+  overflow: auto;
+  color: #132e57;
+  font-size: 14px;
+}
+.exam .katex-display {
+  width: max-content;
+  margin: 10px auto;
+  padding: 3px;
+}
+.exam-step {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr);
+  gap: 10px;
+  border-bottom: 1px solid #eaf0fa;
+  padding: 12px 0;
+}
+.exam-step > b {
+  background: #ecf2ff;
+  color: #2055d5;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  height: 26px;
+}
+.exam-step strong {
+  line-height: 26px;
+}
+@media (max-width: 480px) {
+  .exam-results {
+    grid-template-columns: 1fr;
+  }
+  .exam h2 {
+    font-size: 18px;
+  }
+  .exam .equation {
+    font-size: 13px;
+  }
+}

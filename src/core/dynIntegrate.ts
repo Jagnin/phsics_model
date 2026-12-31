@@ -408,6 +408,8 @@ export function sample(model: Model, state: Phase, travel: number[], t: number, 
         dpx: m * (vx - v0 * u),
         dpy: m * (vy - v0 * w),
         P: Fx * vx + Fy * vy,
+        Pg: -m * g * vy,
+        PgAvg: t ? -potential / t : -m * g * vy,
         power: t ? applied / t : p.load * v0,
         G: m * g,
       }))

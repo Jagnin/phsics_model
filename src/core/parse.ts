@@ -3,8 +3,28 @@ import { validate } from './validate'
 import { extract } from './parseQuantities'
 import { asScene } from './parseScene'
 import { checkMotionQuestion } from './parseChecks'
+import { derive } from './exam'
 import { parseFem } from './parseFem'
 import { isSpatialText, parseSpatial } from './parseSpatial'
+
+/** Shared entry for the offline text form and the independent exam runner. */
+export function interpretOffline(text: string) {
+  const report = derive(text.trim())
+  if (
+    !report &&
+    /(?:电场|磁场|电磁感应|电流|线圈)/.test(text) &&
+    /(?:[（(]2[)）]|试证明|第[ⅠⅡⅢⅣ]+象限)/.test(text)
+  ) {
+    if (/有界|边界|象限|屏幕|区域|空间内/.test(text))
+      throw Error(
+        '题中有分区场或边界穿越。离线求解尚不能自动拼接这些轨迹。请标明各区边界与场方向，分段核对，无法可靠求出的分问已停止计算。',
+      )
+    throw Error('这道多问电磁题涉及尚未覆盖的连接或受力条件。请按阶段分开给出电路、力和所求量。')
+  }
+  return report
+    ? { kind: 'derivation' as const, report }
+    : { kind: 'scene' as const, scene: parseOffline(text) }
+}
 
 export function parseOffline(text: string): Scene {
   const question = text.trim()

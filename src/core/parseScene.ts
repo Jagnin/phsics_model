@@ -265,6 +265,16 @@ function rail(question: string, text: string, q: Readings, mass?: number, gravit
   return {
     domain: 'dynamics',
     title: title + (initial ? ' · 初态分析（观察 1 s）' : ''),
+    ...(initial
+      ? {
+          targets: [
+            ...(/加速度/.test(target) ? ['initial.a'] : []),
+            ...(/支持力/.test(target) ? ['initial.N'] : []),
+            ...(/摩擦力/.test(target) ? ['initial.f'] : []),
+            ...(/合力/.test(target) ? ['initial.F'] : []),
+          ],
+        }
+      : {}),
     question,
     duration: initial ? 1 : duration,
     gravity,

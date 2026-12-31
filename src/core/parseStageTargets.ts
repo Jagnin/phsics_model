@@ -7,7 +7,8 @@ export function stageTargets(scene: Scene, text: string) {
     .split(/求|计算|试确定|问/)
     .slice(1)
     .join('、')
-    .split(/[。?（(]/)[0]
+    .replace(/[。?；;]+/g, '、')
+    .replace(/\((?:取)?(?:g|重力加速度)=[^)]*\)/g, '')
     .replace(/([A-H甲乙丙丁戊己庚辛])(?:与|及|、|和)(?=[A-H甲乙丙丁戊己庚辛])/g, '$1')
   if (!query) return
   if (
@@ -25,7 +26,9 @@ export function stageTargets(scene: Scene, text: string) {
   let ids = all
   let scopes: string[] = []
   for (const clause of query.split(/[、,;和及与]/)) {
-    if (!clause) continue
+    if (!clause || /^(?:取)?(?:g|重力加速度)=/.test(clause)) continue
+    if (/功率/.test(clause)) throw Error('分段运动请指定功率的受力来源和时刻，暂不支持分段功率。')
+    const before = out.size
     const phase = phaseOf(scene, clause)
     if (phase || /末|最终|全程|总|落地|\d(?:s|秒)/.test(clause)) {
       scopes = phase?.scopes ?? []
@@ -97,6 +100,12 @@ export function stageTargets(scene: Scene, text: string) {
     if (/合力.*功|动能变化/.test(clause)) add('Wnet', true)
     if (/重力.*功/.test(clause)) add('Wg', true)
     if (/张力|绳.*拉力/.test(clause) && scene.links?.some((l) => l.kind === 'rope')) local.add('T1')
+    if (
+      !local.size &&
+      out.size === before &&
+      !/^(?:[A-H甲乙丙丁戊己庚辛]|(?:碰撞次数|损失|总时长|时间|总用时))$/.test(clause)
+    )
+      throw Error('无法确认这一问所求的读数：' + clause)
     if (scopes.length && !local.size)
       throw new Error('请为事件前后指定可读的物理量，例如速度、加速度或张力。')
     for (const prefix of scopes.length ? scopes : ['']) for (const key of local) out.add(prefix + key)

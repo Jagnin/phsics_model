@@ -189,6 +189,11 @@ export function extract(question: string) {
   const input = question
     .replace(/([×*]10)([⁺⁻]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+)/g, '$1^$2')
     .normalize('NFKC')
+    // Scores and numbered requests are not measurements. Preserve every request.
+    .replace(/^\s*\d{1,3}\s*[.、]\s*\(\s*\d+\s*分\s*\)/, '')
+    .replace(/\(\s*\d{1,2}\s*\)(?=\s*(?:求|试求|计算|问|试确定))/g, '。')
+    .replace(/(?<=求[：:]?)\s*\(1\)/g, '')
+    .replace(/([。;?])\s*\(\d{1,2}\)(?=[\u4e00-\u9fffA-H])/g, '$1求')
     .replace(/\s+/g, '')
     .replace(/[−–]/g, '-')
     .replace(/[零〇一二三四五六七八九十两][零〇一二三四五六七八九十两点百]*/g, numeral)
